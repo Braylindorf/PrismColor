@@ -1,0 +1,33 @@
+name: Bug report
+description: A wrong color, a crash or an error PrismColor shouldn't give
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you expected, and what you got instead. For a wrong color, give the numbers for both.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Code that shows it
+      description: The smallest call that reproduces it, with its profiles, rendering intent, black point mode and input values.
+      render: swift
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PrismColor version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 26.2, MacBook Pro 14-inch (M3 Pro)
+    validations:
+      required: true

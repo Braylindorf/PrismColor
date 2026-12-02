@@ -1,0 +1,20 @@
+PrismColor
+Copyright 2026 Braylin
+
+This product includes software derived from the Academy Color Encoding System (ACES) 2.0
+transforms, rewritten in Swift and Metal for PrismColor:
+
+  aces-core    https://github.com/aces-aswf/aces-core
+               commit 069b0bc3e1f6c62820f19fdae2fecec3f4fc0f80
+  aces-output  https://github.com/aces-aswf/aces-output
+               commit 6d8f9071a67b044bac0fbcb3d51ad0543f065e66
+
+  Copyright Contributors to the ACES Project.
+  Licensed under the Apache License, Version 2.0, the license in the LICENSE file.
+
+  The derived files are ACESAppearance.swift, ACESGamutMapping.swift and
+  ACESOutputTransform.swift in Sources/PrismColorCore, and their tests.
+
+The OKLab conversion uses the matrices of Björn Ottosson's "A perceptual color space for image
+processing" (https://bottosson.github.io/posts/oklab/), and its tests follow the code published there,
+which the author placed in the public domain.

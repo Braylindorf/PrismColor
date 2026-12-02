@@ -1,0 +1,12 @@
+.build/
+.build-*/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.DS_Store
+
+# Files that stay on the machine
+AGENTS.md
+CLAUDE.md
+Local/

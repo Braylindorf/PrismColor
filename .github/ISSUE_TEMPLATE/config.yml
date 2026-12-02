@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Want to change PrismColor?
+    url: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo
+    about: PrismColor is maintained by one person and doesn't take pull requests, but you're welcome to fork it under the Apache 2.0 license.
