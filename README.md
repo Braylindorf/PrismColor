@@ -115,10 +115,19 @@ if case .generated(_, .video(let camera))? = entry?.provenance {
 - [Testing](docs/testing.md): how the numbers are checked
 - [Development](docs/development.md): building and changing PrismColor
 
-Found a wrong color? [Open an issue](https://github.com/Braylindorf/PrismColor/issues). For a security problem, see the
-[security policy](SECURITY.md).
+## Contributing
+
+Found a wrong color or another bug? [Open an
+issue](https://github.com/Braylindorf/PrismColor/issues/new?template=bug_report.yml). For a security problem, follow the
+[security policy](SECURITY.md) instead.
+
+PrismColor is a solo project and doesn't accept pull requests, but you're free to fork it under the [Apache License
+2.0](LICENSE). Forks must keep the copyright notice and the [NOTICE](NOTICE) file, state what they changed, and not use
+the PrismColor name or logo to suggest endorsement.
 
 ## License and credits
+
+Created by **Braylin**.
 
 PrismColor is free to use, including in commercial apps, under the [Apache License 2.0](LICENSE). If you share it or an
 app that includes it, keep the [NOTICE](NOTICE) file's credits.
