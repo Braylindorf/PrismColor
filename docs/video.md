@@ -11,11 +11,17 @@ use the analytic path in `PrismColorCore`. ICC assets enter through [SceneBridge
 A deliberate numerical change adds an opt-in case and fixtures for both behaviors while preserving
 the output of existing cases.
 
+Opt into `.v2` for full-range MSB-packed RGB, HSL precision near black and narrow CLF domains.
+Pass the same version to `VideoSourceFetch`, `FusedVideoKernel`, the source-aware `UberKernel.supports`
+and `UberKernel.encode`. These arguments select the source decoding. Build the color plan with the same
+version separately, including each qualifier and its inner stages. `ColorPipeline` rejects mismatched
+versions for grading, keying, spill suppression and broadcast legalization.
+
 `VideoContractAuditTests` (`PrismColorCatalogTests`) compares explicit `behavior: .v1` calls with their
 defaults in Core, Apple and Catalog, checks stored versions and the set of cases, and freezes transfer,
 HLG OOTF and signal-math results bit for bit. Fixed definitions include `TransferFunction` evaluation
-(including `.log`), `HLGDisplay.display(_:peak:gamma:)` and `HLGDisplay.scene(_:peak:gamma:)`, the Metal fetch source and
-`UberKernel.encode(source:plan:alpha:matte:)` with its stage IDs. Direct `LogCurve` calls and
+(including `.log`), `HLGDisplay.display(_:peak:gamma:)` and `HLGDisplay.scene(_:peak:gamma:)`, the Metal fetch source
+and the existing uber stage IDs. Direct `LogCurve` calls and
 `HLGDisplay.systemGamma(peak:behavior:)` accept the version.
 
 ## Accuracy budgets
@@ -233,7 +239,9 @@ A source fetch reads the planes and delivers range-coded Y'CbCr or R'G'B' at ful
 the fourth lane (1 without alpha). `signalStages()` gives the plan stages that follow it: one
 `YCbCr.decodeStage(range:)` matrix for non-constant luminance, a range matrix and
 `.constantLuminance(inverse: true)` for BT.2020 constant luminance, nothing for full-range RGB with native
-or float packing, and a range matrix for MSB-packed RGB. Narrow-range RGB and other matrices throw.
+or float packing, and a range matrix for MSB-packed RGB. For full-range MSB-packed RGB, `.v2` multiplies
+each normalized color read by 65535 / ((2ⁿ − 1) · 2¹⁶⁻ⁿ) at n = 10 or 12, leaving alpha alone. The
+`.v1` matrix also subtracts the chroma pedestal from green and blue. Narrow-range RGB and other matrices throw.
 
 ### CPU reference source fetch
 
@@ -409,14 +417,14 @@ the `.sourceAlpha` kernel's, and emissive color within the plan's budget.
 `PipelineCache.prepare(_:)` reports `.compiling` for the fused kernel. `UberKernel.load(device:)` compiles it
 once per device with `VideoUniforms.compileOptions()` and shares that pipeline across loads.
 
-`UberKernel.encode(source:plan:alpha:matte:)` validates the alpha policy and the matte output mode and writes the
+`UberKernel.encode(source:plan:alpha:matte:behavior:)` validates the alpha policy and the matte output mode and writes the
 descriptor's signal stages, then the color plan, into `VideoUniforms` (32 stages in all, counting the stages
 analytic stages expand into; `source.signalStageCount` marks the split), with the sampled curves' and analytic
-stages' values in `coefficients` in stage order. `supports(_:)` and `supports(_:plan:alpha:matte:)` say whether a
+stages' values in `coefficients` in stage order. `supports(_:)` and `supports(_:plan:alpha:matte:behavior:)` say whether a
 plan fits; plans with lookup tables, inverse ICC curves, Lab or ink stages, an analytic structure outside the
 variant table below, or more than 32 stages require the fused kernel, and `encode` throws a `ColorError` for them
 before any GPU work. `makeBindings(_:)` uploads the coefficients into one `curves` buffer; reuse the bindings for
-frames with the same descriptor, plan, policy and mode. `dispatch(_:plane0:plane1:output:to:)` binds the video
+frames with the same descriptor, plan, policy, mode and behavior version. `dispatch(_:plane0:plane1:output:to:)` binds the video
 kernel slots, passes the uniforms with `setBytes` at buffer 1 and the uber kernel's own 8-byte parameters (matte
 mode, ACES offset) at buffer 2, and dispatches one thread per luma texel. With a matte mode the kernel writes
 `VideoMatteOutput`'s combine of lane 3 and the source alpha, as `FusedVideoKernel` does.
@@ -466,13 +474,14 @@ The stage kinds and transfer IDs are part of `.v1`:
 | 13–17 | `.toneCurves` master, red, green, blue, luma curve |
 | 18–20 | `.chromaKey`, `.spillSuppress`, `.broadcastLegalize` |
 | 21–28 | qualifier in OKLCh Rec.709: 21 + axes (bit 0 hue, 1 saturation, 2 luma); 21 also serves every space with no axes |
-| 29–35, 36–42 | qualifier in OKLCh Rec.2020 (28 + axes), HSL (35 + axes), axes 1–7 |
+| 29–35, 36–42 | qualifier in OKLCh Rec.2020 (28 + axes), HSL `.v1` (35 + axes), axes 1–7 |
 | 43, 44 | qualified grade blend, without and with an exported matte |
 | 45 | `.floatLookup` shaper |
 | 46, 47 | `.floatLookup` cube, trilinear, tetrahedral |
 | 48, 49 | `.floatLookup` shaper and cube, trilinear, tetrahedral |
 | 50 | `.clfLog`, `.clfExponent`: one lane form per channel |
 | 51, 52 | `.hueCurves` in linear Rec.709, Rec.2020 |
+| 53–59 | HSL qualifier `.v2` (52 + axes), axes 1–7 |
 
 | Function ID | Transfer |
 | --- | --- |
@@ -675,7 +684,9 @@ sum), and each value's code is round(10 · cd/m²) with ties away from zero. Per
 so binning at the wire precision gives the same code without storing pixels). The wire percentages are 1, 5, 10,
 25, 50, 75, 90, 95 and 99, and the 99 slot holds the 99.98th percentile (ST 2094-40 Annex C). Generation leaves the
 tone curve, both peak-luminance grids and saturation mapping absent. The Metal overload reads an `rgba16Float` or
-`rgba32Float` texture, ignores alpha and gives the same metadata byte for byte.
+`rgba32Float` texture, ignores alpha and gives the same metadata byte for byte. The texture must use
+identity RGB swizzles because a blit reads storage order. Views that remap RGB throw `ColorError`.
+An alpha-only swizzle is allowed.
 
 `HDR10PlusCarriage` (`PrismColorVideo`) wraps the payload as an HEVC prefix SEI NAL unit (ITU-T H.265: registered
 user data, payload type 4, single layer, temporal ID 0) with RBSP trailing bits and emulation-prevention bytes; the

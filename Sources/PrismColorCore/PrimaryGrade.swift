@@ -85,7 +85,7 @@ public struct PrimaryGrade: Sendable {
         self.behavior = behavior
 
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             // Remove the encoding's ICC PCS adaptation to recover its native RGB-to-XYZ basis.
             let rgbToXYZ = Colorimetry.bradford(from: white.xyz(), to: Colorimetry.d50).inverse * encoding.toD50
             let rawWeights = luminanceWeights ?? SIMD3(rgbToXYZ[0, 1], rgbToXYZ[1, 1], rgbToXYZ[2, 1])

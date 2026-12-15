@@ -49,7 +49,7 @@ public struct MonotoneSpline: Hashable, Sendable {
 
     private static func tangents(for points: [SIMD2<Double>], behavior: VideoBehaviorVersion) -> [Double] {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             // Fritsch and Carlson, “Monotone Piecewise Cubic Interpolation”, §4, region 𝒮₂.
             // https://doi.org/10.1137/0717021
             let widths = zip(points, points.dropFirst()).map { $1.x - $0.x }
@@ -206,7 +206,7 @@ public struct ToneCurves: Hashable, Sendable {
     /// when needed to keep the resulting channels finite.
     public func evaluate(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             var color = rgb
             if let master {
                 color = SIMD3(master.evaluate(color.x), master.evaluate(color.y), master.evaluate(color.z))

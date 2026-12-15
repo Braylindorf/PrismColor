@@ -43,7 +43,7 @@ extension LogCurve {
     /// it: `S.below(S(cut), x, …)` is `cut < x`, and `S.below(x, S(cut), …)` is `x < cut`.
     func evaluateCinema<S: CurveScalar>(_ x: S, inverse: Bool, behavior: VideoBehaviorVersion) -> S {
         switch behavior {
-        case .v1: break
+        case .v1, .v2: break
         }
         switch self {
         case .sLog3:

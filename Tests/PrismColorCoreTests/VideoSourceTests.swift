@@ -4,6 +4,20 @@ import Testing
 import simd
 
 @Suite struct VideoSourceTests {
+    @Test func packedYCbCrNeutralIsUnchanged() throws {
+        for bits in [10, 12] {
+            let signal = VideoSignalDescription(primaries: .bt709, transfer: .bt709, matrix: .bt709, range: .full)
+            let descriptor = try VideoSourceDescriptor(pixelFormat: 0, width: 1, height: 1, layout: .biPlanarYCbCr,
+                chroma: .yuv444, packing: .msbPacked(bits: bits), signal: signal, hasAlpha: false)
+            let planes = try [VideoSourcePlane(width: 1, height: 1, components: 1, uInt16: [0]),
+                              VideoSourcePlane(width: 1, height: 1, components: 2, uInt16: [32768, 32768])]
+            let legacy = try VideoSourceFetch(descriptor: descriptor, planes: planes).fetchRGB()
+            let corrected = try VideoSourceFetch(descriptor: descriptor, planes: planes, behavior: .v2).fetchRGB()
+            #expect(legacy == corrected)
+            #expect(abs(corrected[0] - SIMD4(0, 0, 0, 1)).max() < 1e-6)
+        }
+    }
+
     /// A grid over R′G′B′ that includes negative and above-white codes, and its Y′cCbcCrc image.
     private func grid() -> [SIMD3<Double>] {
         let steps = stride(from: -0.1, through: 1.1, by: 0.05).map { $0 }

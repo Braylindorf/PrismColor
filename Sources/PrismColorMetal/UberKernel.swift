@@ -97,9 +97,9 @@ public struct UberKernel: Sendable {
     /// Whether the source, color plan, alpha policy and matte output mode are eligible for the uber fallback.
     public static func supports(
         _ source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy = .straight,
-        matte: VideoMatteOutput = .sourceAlpha
+        matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
     ) -> Bool {
-        (try? encode(source: source, plan: plan, alpha: alpha, matte: matte)) != nil
+        (try? encode(source: source, plan: plan, alpha: alpha, matte: matte, behavior: behavior)) != nil
     }
 
     /// Encodes the signal stages before the color stages, with the sampled curves' and analytic stages'
@@ -108,12 +108,12 @@ public struct UberKernel: Sendable {
     /// kernel for those. Encoding uses no GPU resources.
     public static func encode(
         source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy = .straight,
-        matte: VideoMatteOutput = .sourceAlpha
+        matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
     ) throws -> Plan {
         try alpha.validate(plan)
         try matte.validate(plan)
-        let signal = try source.signalStages()
-        var uniforms = VideoUniforms(source: VideoSourceUniforms(source), alpha: alpha)
+        let signal = try source.signalStages(behavior: behavior)
+        var uniforms = VideoUniforms(source: VideoSourceUniforms(source, behavior: behavior), alpha: alpha)
         var parameters = Parameters()
         let coefficients = try encodeStages(signal, plan: plan, into: &uniforms, &parameters)
         parameters.matteMode = switch matte {
@@ -444,13 +444,16 @@ public struct UberKernel: Sendable {
         // Qualifiers: each space with every combination of enabled hue, saturation and luma windows, then the
         // qualified grade's blend without and with an exported matte.
         let window = Qualifier.Window(center: 0, width: 1)
-        for space in [Qualifier.Space.oklch(.rec709), .oklch(.rec2020), .hsl] {
+        func addQualifiers(_ space: Qualifier.Space, behavior: VideoBehaviorVersion) throws {
             for axes in 0..<8 {
                 let qualifier = try Qualifier(
                     space: space, hue: axes & 1 != 0 ? window : nil, saturation: axes & 2 != 0 ? window : nil,
-                    luma: axes & 4 != 0 ? window : nil)
+                    luma: axes & 4 != 0 ? window : nil, behavior: behavior)
                 table.add(qualifierPrologue + qualifier.metalStatements(rgb: "v.xyz", matte: "qgMatte", base: 0).source)
             }
+        }
+        for space in [Qualifier.Space.oklch(.rec709), .oklch(.rec2020), .hsl] {
+            try addQualifiers(space, behavior: .v1)
         }
         for exportsMatte in [false, true] { table.add(QualifiedGrade.metalBlend(exportsMatte: exportsMatte)) }
         // Float lookup tables with sizes and domains read from their data: a shaper, a cube (trilinear, tetrahedral),
@@ -483,6 +486,8 @@ public struct UberKernel: Sendable {
         for primaries in [OKLabPrimaries.rec709, .rec2020] {
             table.add(try HueCurves(primaries: primaries).metalStatements(base: 0, pointCounts: pointCountName).source)
         }
+        // Append new sources after all released IDs. The windowless case already exists.
+        try addQualifiers(.hsl, behavior: .v2)
         return table
     }
 

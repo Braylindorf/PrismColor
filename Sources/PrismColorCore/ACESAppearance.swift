@@ -236,7 +236,7 @@ public struct ACESAppearanceModel: Hashable, Sendable {
         self.viewing = viewing
         self.behavior = behavior
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let fl = Self.adaptationFactor(adaptingLuminance: viewing.adaptingLuminance)
             luminanceAdaptation = fl
             lightnessExponent =
@@ -378,7 +378,7 @@ public struct ACESToneScale: Hashable, Sendable {
         self.peakLuminance = peakLuminance
         self.behavior = behavior
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let n = peakLuminance, white = Self.normalizedWhite, g = Self.contrast, t1 = Self.flare
             // ACES 2.0 CTL, aces-core 069b0bc, lib/Lib.Academy.Tonescale.ctl, init_TSParams: the roof-hit value
             // moves from 128 to 896 linearly in log peak between 100 and 10000 cd/m².

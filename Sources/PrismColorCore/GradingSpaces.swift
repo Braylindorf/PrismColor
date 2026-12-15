@@ -29,7 +29,7 @@ private enum GradingStep {
     case matrix([Double])
     case cubeRoot, cube
     case labToLCh, lchToLab
-    case rgbToHSV, hsvToRGB, rgbToHSL, hslToRGB
+    case rgbToHSV, hsvToRGB, rgbToHSL(VideoBehaviorVersion), hslToRGB(VideoBehaviorVersion)
 }
 
 private func metalSteps(_ steps: [GradingStep], _ value: String) -> String {
@@ -162,18 +162,18 @@ public struct GradingSpaceConversion: Hashable, Sendable {
 
     private var steps: [GradingStep] {
         switch (behavior, space) {
-        case (.v1, .oklab(let primaries)):
+        case (.v1, .oklab(let primaries)), (.v2, .oklab(let primaries)):
             let m = OKLabMatrices.v1(primaries)
             return inverse ? [.matrix(m.labToLMS), .cube, .matrix(m.lmsToRGB)]
                 : [.matrix(m.rgbToLMS), .cubeRoot, .matrix(m.lmsToLab)]
-        case (.v1, .oklch(let primaries)):
+        case (.v1, .oklch(let primaries)), (.v2, .oklch(let primaries)):
             let m = OKLabMatrices.v1(primaries)
             return inverse ? [.lchToLab, .matrix(m.labToLMS), .cube, .matrix(m.lmsToRGB)]
                 : [.matrix(m.rgbToLMS), .cubeRoot, .matrix(m.lmsToLab), .labToLCh]
-        case (.v1, .hsv):
+        case (.v1, .hsv), (.v2, .hsv):
             return [inverse ? .hsvToRGB : .rgbToHSV]
-        case (.v1, .hsl):
-            return [inverse ? .hslToRGB : .rgbToHSL]
+        case (.v1, .hsl), (.v2, .hsl):
+            return [inverse ? .hslToRGB(behavior) : .rgbToHSL(behavior)]
         }
     }
 
@@ -186,8 +186,8 @@ public struct GradingSpaceConversion: Hashable, Sendable {
         case .lchToLab: lchToLab(v)
         case .rgbToHSV: rgbToHSV(v)
         case .hsvToRGB: hsvToRGB(v)
-        case .rgbToHSL: rgbToHSL(v)
-        case .hslToRGB: hslToRGB(v)
+        case .rgbToHSL(let version): rgbToHSL(v, version)
+        case .hslToRGB(let version): hslToRGB(v, version)
         }
     }
 
@@ -218,21 +218,27 @@ public struct GradingSpaceConversion: Hashable, Sendable {
         hexconeRGB(hue: hsv.0, chroma: hsv.1 * S.magnitude(hsv.2), maximum: hsv.2)
     }
 
-    private static func hslDenominator<S: GradingScalar>(_ lightness: S) -> S {
-        S.magnitude(S(1) - S.magnitude(S(2) * lightness - S(1)))
+    private static func hslDenominator<S: GradingScalar>(_ lightness: S, _ version: VideoBehaviorVersion) -> S {
+        switch version {
+        case .v1:
+            S.magnitude(S(1) - S.magnitude(S(2) * lightness - S(1)))
+        case .v2:
+            // Expand the inner absolute value first so a small 2L never gets subtracted from one.
+            S(2) * S.magnitude(S.below(lightness, S(0.5), { lightness }, { S(1) - lightness }))
+        }
     }
 
-    private static func rgbToHSL<S: GradingScalar>(_ rgb: (S, S, S)) -> (S, S, S) {
+    private static func rgbToHSL<S: GradingScalar>(_ rgb: (S, S, S), _ version: VideoBehaviorVersion) -> (S, S, S) {
         let high = S.maximum(S.maximum(rgb.0, rgb.1), rgb.2)
         let low = S.minimum(S.minimum(rgb.0, rgb.1), rgb.2)
         let chroma = high - low
         let lightness = (high + low) / S(2)
         return (hexconeHue(rgb, maximum: high, chroma: chroma),
-                saturation(chroma: chroma, denominator: hslDenominator(lightness)), lightness)
+                saturation(chroma: chroma, denominator: hslDenominator(lightness, version)), lightness)
     }
 
-    private static func hslToRGB<S: GradingScalar>(_ hsl: (S, S, S)) -> (S, S, S) {
-        let chroma = hsl.1 * hslDenominator(hsl.2)
+    private static func hslToRGB<S: GradingScalar>(_ hsl: (S, S, S), _ version: VideoBehaviorVersion) -> (S, S, S) {
+        let chroma = hsl.1 * hslDenominator(hsl.2, version)
         return hexconeRGB(hue: hsl.0, chroma: chroma, maximum: hsl.2 + chroma / S(2))
     }
 }
@@ -391,7 +397,7 @@ public struct LiftGammaGain: Hashable, Sendable {
 
     private func evaluateRGB<S: GradingScalar>(_ rgb: (S, S, S)) -> (S, S, S) {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let p = { (index: Int) in S(parameters[index]) }
             let full = Self.curves(Self.stretch(rgb, p, Layout.perChannel), p, Layout.perChannel)
             guard isWheels else { return full }
@@ -526,7 +532,7 @@ public struct ZoneMasks: Hashable, Sendable {
     public static func standard(luminanceWeights: SIMD3<Double> = rec709Luminance,
                                 behavior: VideoBehaviorVersion = .v1) -> Self {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             Self(validWeights: luminanceWeights, midGray: 0.18, shadowsToMidtones: -4 ... -1,
                  midtonesToHighlights: 1...3, highlightsToSpecular: 3.5...5, behavior: behavior)
         }
@@ -595,7 +601,7 @@ public struct ZoneMasks: Hashable, Sendable {
 
     private func exposure<S: GradingScalar>(_ rgb: (S, S, S)) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let w = luminanceWeights
             let y = S(w.x) * rgb.0 + S(w.y) * rgb.1 + S(w.z) * rgb.2
             return S.logTwo(S.maximum(y / S(midGray), S(Self.exposureFloor)))

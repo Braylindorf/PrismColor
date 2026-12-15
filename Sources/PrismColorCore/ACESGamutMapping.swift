@@ -117,7 +117,7 @@ public struct ACESRenderingTarget: Hashable, Sendable {
         reachModel = reach
         limitingModel = limiting
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let logPeak = tone.logPeak
             let jMax = input.lightness(luminance: peakLuminance)
             let gammaInverse = 1 / input.lightnessExponent

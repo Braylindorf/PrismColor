@@ -768,6 +768,9 @@ public struct ColorPipeline: Sendable {
         case .liftGammaGain(let s): [s.behavior]
         case .toneCurves(let s): [s.behavior]
         case .hueCurves(let s): [s.behavior]
+        case .chromaKey(let s): [s.behavior]
+        case .spillSuppress(let s): [s.behavior]
+        case .broadcastLegalize(let s): [s.behavior]
         case .qualifiedGrade(let s): [s.qualifier.behavior] + s.stages.flatMap(behaviorVersions(of:))
         default: []
         }

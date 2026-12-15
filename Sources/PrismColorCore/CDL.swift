@@ -69,7 +69,7 @@ public struct CDLParameters: Hashable, Sendable {
     // Academy S-2014-006, ASC_CDL forward equations (4.29)–(4.30), with luma from SOP output.
     private func applySOP<S: CurveScalar>(_ sample: S, lane: Int, limit: S) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let zero = S(0)
             let scaled = slope[lane] == 1 ? sample : sample * S(slope[lane])
             let shifted = offset[lane] == 0 ? scaled : scaled + S(offset[lane])
@@ -136,7 +136,7 @@ public struct CDLParameters: Hashable, Sendable {
 
     private func undoSOP<S: CurveScalar>(_ sample: S, lane: Int) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let base = clampInverse(sample)
             let powered = power[lane] == 1 ? base : S.below(base, S(0), { base }, {
                 S.power(S.maximum(base, S(0)), S(1 / power[lane]))

@@ -40,8 +40,8 @@ public struct SceneBridge: Sendable {
         policy: ICCPolicy?, behavior: VideoBehaviorVersion = .v1
     ) -> Set<RenderingIntent> {
         switch (behavior, policy) {
-        case (.v1, nil), (.v1, .prismV1): [.perceptual, .relativeColorimetric, .saturation]
-        case (.v1, .specification): []
+        case (.v1, nil), (.v1, .prismV1), (.v2, nil), (.v2, .prismV1): [.perceptual, .relativeColorimetric, .saturation]
+        case (.v1, .specification), (.v2, .specification): []
         }
     }
 

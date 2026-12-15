@@ -228,6 +228,21 @@ private let budgets: [BakeCase: [Int: [BakeSet: [(p99: Double, max: Double)]]]] 
 
     // MARK: Rejection
 
+    @Test func intermediateLaneLimit() throws {
+        for middle: [TransformStage] in [[], [.sampled(channel: 4, samples: [0, 1])]] {
+            let stages: [TransformStage] = [.channels([0, 1, 2, 0, 1])] + middle + [.channels([0, 4, 2])]
+            let plan = try TransformPlan(inputs: 3, stages: stages)
+            #expect { try BakedLUT(plan: plan, gridSize: 2) } throws: { error in
+                if case LUTBakeError.unsupportedStage = error { true } else { false }
+            }
+        }
+        let wide = try TransformPlan(inputs: 5, stages: [.channels([0, 4, 2])])
+        #expect(throws: ColorError.self) { try wide.referenceEvaluate(.zero) }
+        let four = try TransformPlan(inputs: 3, stages: [.channels([0, 1, 2, 1]), .channels([0, 3, 2])])
+        let bake = try BakedLUT(plan: four, gridSize: 2)
+        #expect(bake.table.apply([0, 1, 0]) == [0, 1, 0])
+    }
+
     @Test func malformedRequests() throws {
         let identity = try TransformPlan(inputs: 3, stages: [])
         for grid in [Int.min, -1, 0, 1, 130, Int.max] {

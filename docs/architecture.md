@@ -204,7 +204,10 @@ Keep a CPU conversion path for unsupported plans, host compilation errors and Me
 
 `MetalStageEmitter` (`PrismColorMetal/MetalStageEmitter.swift`) emits the statements for one stage at a
 time and collects the stage's host data: sampled curves and multilinear tables in `coefficients` (bound
-as `curves`), and one uniform four-input ink table in `table`. `MetalProgram` concatenates its statements
+as `curves`), and one uniform four-input ink table in `table`. Standalone calls check lane indices (0…3),
+channel map width (1…4) and sampled curve length (2…65,536) before changing the emitter. Forward samples
+must be finite. `TransformPlan` also checks indices against the width of the preceding stage.
+`MetalProgram` concatenates its statements
 into `applyStages` inside the `convertSamples` and `cmykDisplay` kernels. `MetalEmitterTests` freezes the
 SHA-256 of the generated source and host data for a corpus covering every stage form and the system ICC
 display plans, so a change to emitted code shows as a failing test. To fuse a plan into an app's own

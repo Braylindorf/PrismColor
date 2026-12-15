@@ -387,7 +387,7 @@ public struct VideoSourceFetch: Hashable, Sendable {
             return chromaPlane.readPair(x: x, y: y)
         case .yuv422, .yuv420:
             switch behavior {
-            case .v1:
+            case .v1, .v2:
                 let scaleX = 2.0
                 let scaleY = descriptor.chroma == .yuv420 ? 2.0 : 1.0
                 let u = (Double(x) - chromaOrigin.x) / scaleX

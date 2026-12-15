@@ -143,6 +143,14 @@ declared bit-depth scaling; Log, Exponent and ASC CDL parameters use normalized 
 | `Exponent` | `.clfExponent`, every style; a missing channel uses exponent 1 and offset 0; a monCurve with exponent 1 is the identity, and with offset 0 it uses the power leg and the style's mirroring |
 | `ASC_CDL` | `.cdl`: `Fwd` and `FwdNoClamp` forward, `Rev` and `RevNoClamp` the inverse (`CDLParameters(…, inverse: true)`), with the matching clamp |
 
+In `.v1`, a two-sided Range normalizes its input with a single Float32 scale and offset. On narrow
+intervals their rounding errors can be large relative to the entire output. In `.v2`, a nonconstant
+two-sided Range with a nonzero lower input uses an extra translation matrix before scaling. The scale
+stage accounts for the part of the lower bound lost when rounding the translation to Float32. This
+also applies to `noClamp`. For diagonal matrices with offsets, including per-channel LUT domains,
+`.v2` likewise translates expanding channels to their zero crossings before scaling. Each extra
+matrix counts against the stage budget.
+
 `halfDomain` LUTs, which index by half-float bit pattern, throw `LUTPlanError.unsupportedHalfDomain(node:)`. The
 compiler checks the 1,024-stage and 16,777,216-coefficient limits after expansion, and every value's `Float`
 range, before building the plan. An inverse CDL needs positive slope and saturation and a representable
@@ -187,7 +195,9 @@ C = max − min of the three channels:
   definitions; above 1 they mean a channel lies outside [0, 1]. Saturation is capped at
   `GradingSpace.saturationLimit` (2^40). Zero chroma gives 0, and positive chroma over a zero denominator
   (V = 0, or L = 0 or 1) gives the cap; saturation there does not invert, and near those points a `Float`
-  rounding of the denominator dominates its precision.
+  rounding of the denominator dominates its precision in `.v1`. For HSL, `.v2` evaluates the denominator
+  as 2·|L| below 0.5 and 2·|1 − L| otherwise. Both directions and HSL qualifiers use the same expression
+  on CPU and Metal, preserving the saturation of small positive primaries.
 - The inverse accepts any finite hue. With C = S·denominator, each channel is max − C·clamp(min(k, 4 − k), 0, 1),
   where k = (n + H/60) mod 6 and n is 5, 3, 1 for R, G, B. HSV's max is V and HSL's is L + C/2.
 
@@ -364,8 +374,9 @@ preceded by a shaper for scene-linear input. The input rule says how the table a
 Inputs outside the domain clamp to its edges, so scene-linear values below the lower edge, zero and negative values
 included, take the output there; alpha passes through. `LUTBakeError` rejects a grid outside 2…129, invalid shaper
 stops (0…64 each, positive total) or knot counts (2…65,536), a plan that does not take and return three channels,
-and a stage the CPU reference cannot evaluate, all before the lattice is allocated, and rejects any output that is
-not a finite Float32, naming the first failing lattice point in red-fastest order. A bake evaluates N³ points
+and stages the CPU reference cannot evaluate, including intermediate maps wider than four lanes.
+Validation precedes lattice allocation. A nonfinite Float32 output also fails the bake, naming the first
+failing lattice point in red-fastest order. A bake evaluates N³ points
 (2,146,689 at 129³), one blue plane per `DispatchQueue.concurrentPerform` work item, with a result that does not
 depend on scheduling; in a release build on an 8-core M1 Pro the ACES 2.0 preset bakes 65³ in 0.5 s and 129³ in 4 s.
 

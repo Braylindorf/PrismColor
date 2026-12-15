@@ -149,7 +149,7 @@ public struct FloatLookupTable: Hashable, Sendable {
     /// makes all three cube outputs NaN.
     public func apply(_ rgb: SIMD3<Double>, behavior: VideoBehaviorVersion = .v1) -> SIMD3<Double> {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let shaped = shaper?.applyV1(rgb) ?? rgb
             return cube?.applyV1(shaped) ?? shaped
         }

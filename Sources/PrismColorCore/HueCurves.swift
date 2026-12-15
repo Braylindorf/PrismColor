@@ -171,7 +171,7 @@ public struct HueCurves: Hashable, Sendable {
     /// fade in smoothly above the OKLCh neutral threshold.
     public func evaluate(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             guard !isIdentity else { return rgb }
 
             let lab = conversion().evaluate(rgb)

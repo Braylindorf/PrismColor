@@ -7,12 +7,14 @@ extension TransformPlan {
     /// [0, 1] and interpolate linearly, and every other stage is unclamped. ICC table, Lab and ink stages
     /// have their own references and throw here.
     package func referenceEvaluate(_ sample: SIMD4<Double>) throws -> SIMD4<Double> {
+        guard inputs <= 4 else { throw ColorError("The reference evaluator supports at most four lanes.") }
         var v = sample
         for stage in stages {
             switch stage {
             case .channels(let indices):
+                guard indices.count <= 4 else { throw ColorError("The reference evaluator supports at most four lanes.") }
                 var lanes = SIMD4<Double>.zero
-                for (lane, index) in indices.enumerated() where lane < 4 { lanes[lane] = v[index] }
+                for (lane, index) in indices.enumerated() { lanes[lane] = v[index] }
                 v = lanes
             case .sampled(let c, let samples):
                 // NaN passes through; clamping would not remove it and the index would trap.

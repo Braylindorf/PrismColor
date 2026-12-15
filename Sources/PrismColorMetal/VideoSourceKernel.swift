@@ -19,8 +19,8 @@ import PrismColorCore
 ///
 /// 1. Threads outside `uniforms.source.size` return.
 /// 2. `s = prismFetchSource(plane0, plane1, uniforms.source, position)`.
-/// 3. The signal stages (`VideoSourceDescriptor.signalStages()`) map `s.xyz` to straight-or-associated
-///    R′G′B′; they are affine and exactly invertible, so they run before the alpha policy.
+/// 3. The signal stages (`VideoSourceDescriptor.signalStages(behavior:)`) map `s.xyz` to straight or
+///    associated R′G′B′ before the alpha policy. BT.2020 constant luminance includes nonlinear decoding.
 /// 4. `c = prismAlphaIn(s, uniforms)`, the color plan on `c`, then `prismAlphaOut(c, s.w, uniforms)`.
 /// 5. `output.write(result, position)`: the plan's first three output lanes and alpha.
 public enum VideoSourceKernel {

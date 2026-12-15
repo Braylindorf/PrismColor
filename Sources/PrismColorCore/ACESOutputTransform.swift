@@ -329,7 +329,7 @@ public struct ACESOutputTransform: Sendable {
         self.limitToDisplay = limitToDisplay
         self.whiteScale = whiteScale
         switch target.behavior {
-        case .v1:
+        case .v1, .v2:
             let ap0ToAP1 = ACESPrimaries.ap1.rgbToXYZ.inverse * ACESPrimaries.ap0.rgbToXYZ
             let peak = target.peakLuminance / ACESToneScale.normalizedWhite
             kernel = ACESOutputKernel(

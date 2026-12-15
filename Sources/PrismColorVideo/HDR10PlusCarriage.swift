@@ -78,7 +78,7 @@ public enum HDR10PlusCarriage {
 
 extension HDR10PlusGeneration {
     /// Stages a single-sample, straight RGB Metal texture and runs the CPU reference calculation.
-    /// Inputs use the first three lanes of RGBA16F or RGBA32F. Coordinates have an upper-left origin.
+    /// Inputs use RGBA16F or RGBA32F with identity RGB swizzles. Alpha is ignored. Coordinates have an upper-left origin.
     /// Submit the texture producer before calling on the same queue, or synchronize the producer first.
     public static func frame(
         texture: any MTLTexture, activeRegion: MTLRegion, commandQueue: any MTLCommandQueue,
@@ -86,7 +86,10 @@ extension HDR10PlusGeneration {
     ) async throws -> HDR10Plus {
         let origin = activeRegion.origin
         let size = activeRegion.size
-        guard texture.textureType == .type2D, texture.sampleCount == 1,
+        // A blit copies storage bytes, bypassing the view's shader-visible channel mapping.
+        let swizzle = texture.swizzle
+        guard swizzle.red == .red, swizzle.green == .green, swizzle.blue == .blue,
+              texture.textureType == .type2D, texture.sampleCount == 1,
               !texture.isFramebufferOnly, texture.storageMode != .memoryless,
               texture.pixelFormat == .rgba16Float || texture.pixelFormat == .rgba32Float,
               texture.device.registryID == commandQueue.device.registryID,

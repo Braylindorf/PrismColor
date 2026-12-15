@@ -704,10 +704,15 @@ private let outputFixtures: [(Workflow, ColorPipeline.PresetDisplay, [SIMD3<Doub
             case 1: .init(stages: [.liftGammaGain(try wheels(.aces, .a, behavior: v))], in: nil)
             case 2: .init(stages: [.toneCurves(try curves(.aces, .a, behavior: v))], in: nil)
             case 3: .init(stages: [.hueCurves(try hue(.a, behavior: v))], in: ColorPipeline.linearRec2020)
+            case 4: .init(stages: [.chromaKey(try ChromaKey(key: [0, 1, 0], behavior: v))], in: nil)
+            case 5: .init(stages: [.spillSuppress(try SpillSuppression(
+                key: [0, 1, 0], luminanceWeights: ZoneMasks.rec709Luminance, behavior: v))], in: nil)
+            case 6: .init(stages: [.broadcastLegalize(BroadcastLegalizer(
+                try BroadcastLegal(bitDepth: 10, matrix: .bt709, behavior: v)))], in: nil)
             default: .init(stages: [.qualifiedGrade(try qualified(.aces, .a, behavior: v))], in: ColorPipeline.linearRec2020)
             }
         }
-        for kind in 0..<5 {
+        for kind in 0..<8 {
             for stageVersion in VideoBehaviorVersion.allCases {
                 for pipelineVersion in VideoBehaviorVersion.allCases {
                     let looks = ColorPipeline.Looks(operations: [try operation(kind, stageVersion)])

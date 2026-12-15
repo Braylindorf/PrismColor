@@ -122,7 +122,7 @@ public struct ChromaKey: Hashable, Sendable {
         self.behavior = behavior
 
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let scale = 1 / axis.chroma, crossScale = 1 / (3.0.squareRoot() * axis.chroma)
             coefficients = [axis.axis.x * scale, axis.axis.y * scale, axis.cross.x * crossScale,
                             axis.cross.y * crossScale, clipBlack, clipWhite, 1 / range, edge == .smooth ? 1 : 0,
@@ -151,7 +151,7 @@ public struct ChromaKey: Hashable, Sendable {
 
     private func strength<S: GradingScalar>(_ rgb: (S, S, S), _ p: (Slot) -> S, bind: (String, S) -> S) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let (d1, d2) = KeyAxis.differences(rgb, bind: bind, prefix: "ck")
             let a = p(.axis1) * d1 + p(.axis2) * d2
             let b = p(.cross1) * d1 + p(.cross2) * d2
@@ -161,7 +161,7 @@ public struct ChromaKey: Hashable, Sendable {
 
     private func matteValue<S: GradingScalar>(_ rgb: (S, S, S), _ p: (Slot) -> S, bind: (String, S) -> S) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let zero = S(0), one = S(1)
             let raw = bind("ckRaw", one - strength(rgb, p, bind: bind))
             let t = bind("ckT", S.clamp((raw - p(.clipBlack)) * p(.inverseRange), zero, one))
@@ -272,7 +272,7 @@ public struct SpillSuppression: Hashable, Sendable {
         self.behavior = behavior
 
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let crossScale = limit / 3.0.squareRoot()
             let weighted = simd_dot(luminanceWeights / sum, axis.unit)
             let direction = strength * (axis.unit - SIMD3(repeating: luminanceRestore * weighted))
@@ -306,7 +306,7 @@ public struct SpillSuppression: Hashable, Sendable {
 
     private func excessValue<S: GradingScalar>(_ rgb: (S, S, S), _ p: (Slot) -> S, bind: (String, S) -> S) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let (d1, d2) = KeyAxis.differences(rgb, bind: bind, prefix: "ss")
             let a = p(.axis1) * d1 + p(.axis2) * d2
             let b = p(.cross1) * d1 + p(.cross2) * d2
@@ -318,7 +318,7 @@ public struct SpillSuppression: Hashable, Sendable {
         _ rgb: (S, S, S), _ p: (Slot) -> S, bind: (String, S) -> S, limit: S
     ) -> (S, S, S) {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let e = excessValue(rgb, p, bind: bind)
             func channel(_ x: S, _ slot: Slot) -> S {
                 S.below(S(0), e, { S.clamp(x - e * p(slot), S(0) - limit, limit) }, { x })

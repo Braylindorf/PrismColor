@@ -1,7 +1,7 @@
 extension LogCurve {
     func evaluateBroadcast<S: CurveScalar>(_ x: S, inverse: Bool, behavior: VideoBehaviorVersion) -> S {
         switch (behavior, self) {
-        case (.v1, .log3G10):
+        case (.v1, .log3G10), (.v2, .log3G10):
             // RED, White Paper on REDWideGamutRGB and Log3G10, 915-0187 Rev C (Nov 2017),
             // p. 4 "Equations": a, b, c and the linear extension's gradient g.
             let a = S(0.224282)
@@ -15,7 +15,7 @@ extension LogCurve {
             let shifted = S.below(x, S(0), { x / slope }, { (S.power(S(10), x / a) - S(1)) / b })
             return shifted - offset
 
-        case (.v1, .canonLog2):
+        case (.v1, .canonLog2), (.v2, .canonLog2):
             // Canon, Canon Log Gamma Curves (Nov 2018), Appendix [2] revised Full % equations.
             // Appendix [4] gives reflectance = 0.9 × the equations' scene-linear input.
             let reflection = S(0.9)
@@ -31,7 +31,7 @@ extension LogCurve {
             let linear = (S.power(S(10), S.magnitude(code) / slope) - S(1)) / scale
             return S.signed(linear, code) * reflection
 
-        case (.v1, .canonLog3):
+        case (.v1, .canonLog3), (.v2, .canonLog3):
             // Canon, Canon Log Gamma Curves (Nov 2018), Appendix [3] Full % equations:
             // both log offsets, the shared log coefficients, linear branch and both sets of cuts.
             // Appendix [4] gives the reflectance scale.
@@ -65,7 +65,7 @@ extension LogCurve {
                 })
             return linear * reflection
 
-        case (.v1, .blackmagicFilmGen5):
+        case (.v1, .blackmagicFilmGen5), (.v2, .blackmagicFilmGen5):
             // Blackmagic Generation 5 Color Science Technical Reference (May 2021), printed p. 2
             // "Blackmagic Film Generation 5 (OETF)": parameters A–E, LIN_CUT and derived LOG_CUT.
             let a = S(0.08692876065491224)
@@ -80,19 +80,19 @@ extension LogCurve {
             let codeCut = d * linearCut + e
             return S.below(x, codeCut, { (x - e) / d }, { S.exponential((x - c) / a) - b })
 
-        case (.v1, .fLog):
+        case (.v1, .fLog), (.v2, .fLog):
             // Fujifilm F-Log Data Sheet v1.2, §2-3: both formulas with a, b, c, d, e, f, cut1 and cut2.
             return fujifilmLog(
                 x, inverse: inverse, a: S(0.555556), b: S(0.009468), c: S(0.344676), d: S(0.790453),
                 e: S(8.735631), f: S(0.092864), linearCut: S(0.00089), codeCut: S(0.100537775223865))
 
-        case (.v1, .fLog2):
+        case (.v1, .fLog2), (.v2, .fLog2):
             // Fujifilm F-Log2 Data Sheet v1.1, §2-3: both formulas with a, b, c, d, e, f, cut1 and cut2.
             return fujifilmLog(
                 x, inverse: inverse, a: S(5.555556), b: S(0.064829), c: S(0.245281), d: S(0.384316),
                 e: S(8.799461), f: S(0.092864), linearCut: S(0.000889), codeCut: S(0.100686685370811))
 
-        case (.v1, .nLog):
+        case (.v1, .nLog), (.v2, .nLog):
             // Nikon N-Log Specification Document v1.0.0 (Sep 2018), §2:
             // reflectance/cubic toe and natural log, with code coefficients in 10-bit units.
             let maxCode = 1023.0
@@ -124,7 +124,7 @@ extension LogCurve {
                 },
                 { S.exponential((code - logOffset) / logSlope) })
 
-        case (.v1, .dLog):
+        case (.v1, .dLog), (.v2, .dLog):
             // DJI, White Paper on D-Log and D-Gamut of DJI Cinema Color System (Zenmuse X9,
             // rev. 1.0, Feb 2022), pp. 3–4: native-EI forward and published rounded inverse.
             let toeSlope = S(6.025)
@@ -142,7 +142,7 @@ extension LogCurve {
                 { (S.power(S(10), S(3.89616) * x - S(2.27752)) - offset) / scale },
                 { (x - black) / toeSlope })
 
-        case (.v1, _):
+        case (.v1, _), (.v2, _):
             preconditionFailure("\(self) is not a broadcast or mirrorless log curve.")
         }
     }

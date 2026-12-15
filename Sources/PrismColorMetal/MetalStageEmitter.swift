@@ -18,20 +18,29 @@ public struct MetalStageEmitter: Sendable {
 
     public init() {}
 
-    /// Metal statements for one stage. Throws when the stage exceeds Metal's four lanes or a buffer limit.
+    /// Metal statements for one stage. Throws for invalid sampled curves or exceeded lane or buffer limits.
     public mutating func emit(_ stage: TransformStage) throws -> String {
         // CPU representation expands UInt16 generic tables to Float. Limit the combined buffer
         // before appending each stage so multiple individually valid tables remain bounded.
         let maximumCoefficients = Self.maximumCoefficients
+        switch stage {
+        case .sampled(let c, _), .inverseCurve(let c, _), .parametric(let c, _, _),
+             .transfer(let c, _, _), .clampUnit(let c):
+            guard (0..<4).contains(c) else { throw ColorError("Metal channel outside four lanes.") }
+        default: break
+        }
         var code = ""
         switch stage {
         case .channels(let indices):
-            guard indices.count <= 4, indices.allSatisfy({ $0 < 4 }) else {
+            guard (1...4).contains(indices.count), indices.allSatisfy({ (0..<4).contains($0) }) else {
                 throw ColorError("Metal channel map exceeds four lanes.")
             }
             let lanes = indices.map { "v[" + String($0) + "]" } + Array(repeating: "0.f", count: 4 - indices.count)
             code += "v = float4(" + lanes.joined(separator: ",") + ");\n"
         case .sampled(let c, let samples):
+            guard TransformPlan.sampledCurveLengths.contains(samples.count), samples.allSatisfy(\.isFinite) else {
+                throw ColorError("Invalid sampled curve.")
+            }
             guard samples.count <= maximumCoefficients - coefficients.count else {
                 throw ColorError("Curve buffer too large.")
             }
@@ -101,6 +110,9 @@ public struct MetalStageEmitter: Sendable {
                     }
                 } else { code += "x = \(expr);" }
             case .sampled(let values):
+                guard TransformPlan.sampledCurveLengths.contains(values.count) else {
+                    throw ColorError("Invalid inverse curve length.")
+                }
                 guard values.count <= maximumCoefficients - coefficients.count else { throw ColorError("Inverse table too large.") }
                 let base = coefficients.count
                 let sign: Float = values[0] <= values[values.count-1] ? 1 : -1

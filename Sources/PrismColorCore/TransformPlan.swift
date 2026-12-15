@@ -104,6 +104,8 @@ public enum TransformStage: Sendable {
 }
 
 public struct TransformPlan: Sendable {
+    package static let sampledCurveLengths = 2...65_536
+
     public let inputs, outputs: Int
     public let stages: [TransformStage]
     public init(inputs: Int, stages: [TransformStage]) throws {
@@ -117,7 +119,7 @@ public struct TransformPlan: Sendable {
                 }
                 width = indices.count
             case .sampled(let c, let samples):
-                guard (0..<width).contains(c), (2...65536).contains(samples.count), samples.allSatisfy(\.isFinite)
+                guard (0..<width).contains(c), Self.sampledCurveLengths.contains(samples.count), samples.allSatisfy(\.isFinite)
                 else {
                     throw ColorError("Invalid sampled curve.")
                 }
@@ -136,7 +138,7 @@ public struct TransformPlan: Sendable {
                 }
             case .inverseCurve(let c, let curve):
                 guard (0..<width).contains(c) else { throw ColorError("Invalid inverse curve channel.") }
-                if case .sampled(let t) = curve, !(2...65536).contains(t.count) {
+                if case .sampled(let t) = curve, !Self.sampledCurveLengths.contains(t.count) {
                     throw ColorError("Invalid inverse curve length.")
                 }
             case .labToXYZ, .xyzToLab:

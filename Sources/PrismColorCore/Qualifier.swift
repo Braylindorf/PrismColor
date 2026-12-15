@@ -107,7 +107,7 @@ public struct Qualifier: Hashable, Sendable {
         self.behavior = behavior
 
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             func window(_ w: Window?, wraps: Bool) -> [Double] {
                 guard let w else { return [0, 0, 0] }
                 var center = w.center
@@ -183,7 +183,7 @@ public struct Qualifier: Hashable, Sendable {
         _ c: (hue: S, saturation: S, luma: S), _ p: (Slot) -> S, bind: (String, S) -> S
     ) -> S {
         switch behavior {
-        case .v1:
+        case .v1, .v2:
             let zero = S(0), one = S(1)
             func smooth(_ t: S) -> S { t * t * (S(3) - S(2) * t) }
             /// 1 inside the half-width, 0 past the soft edge, and the falling smoothstep between.

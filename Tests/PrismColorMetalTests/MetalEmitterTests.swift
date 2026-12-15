@@ -94,6 +94,45 @@ private func emitterCorpus() throws -> [(String, TransformPlan)] {
     return plans
 }
 
+@Test func standaloneStageLaneLimits() throws {
+    var emitter = MetalStageEmitter()
+    _ = try emitter.emit(.channels([3, 0]))
+    _ = try emitter.emit(.sampled(channel: 3, samples: [0, 1]))
+    #expect(throws: ColorError.self) { try emitter.emit(.channels([])) }
+    for c in [-1, 4] {
+        let curve = try ParametricCurve(type: 0, parameters: [2])
+        let invalid: [TransformStage] = [
+            .channels([c]), .clampUnit(channel: c), .transfer(channel: c, function: .sRGB, encoding: true),
+            .parametric(channel: c, curve: curve, signedReflection: false), .sampled(channel: c, samples: [0, 1]),
+            .inverseCurve(channel: c, curve: .sampled([0, 65535]))
+        ]
+        for stage in invalid {
+            #expect(throws: ColorError.self) { try emitter.emit(stage) }
+            #expect(emitter.coefficients == [0, 1])
+        }
+    }
+}
+
+@Test func standaloneSampledCurveLimits() throws {
+    for n in [0, 1, 2, 65_536, 65_537] {
+        let stages: [TransformStage] = [
+            .sampled(channel: 0, samples: Array(repeating: 1, count: n)),
+            .inverseCurve(channel: 0, curve: .sampled(Array(repeating: 1, count: n))),
+        ]
+        for stage in stages {
+            var emitter = MetalStageEmitter()
+            _ = try emitter.emit(.sampled(channel: 1, samples: [0, 1]))
+            if n == 2 || n == 65_536 {
+                _ = try emitter.emit(stage)
+                #expect(emitter.coefficients.count == n + 2)
+            } else {
+                #expect(throws: ColorError.self) { try emitter.emit(stage) }
+                #expect(emitter.coefficients == [0, 1])
+            }
+        }
+    }
+}
+
 private func digest(_ text: String) -> String {
     SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
 }
