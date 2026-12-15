@@ -16,9 +16,24 @@ public struct MetalStageEmitter: Sendable {
     public private(set) var table = [SIMD4<UInt16>]()
     public private(set) var coefficients = [Float]()
 
-    public init() {}
+    private let behavior: VideoBehaviorVersion
 
-    /// Metal statements for one stage. Throws for invalid sampled curves or exceeded lane or buffer limits.
+    public init() { self.init(behavior: .v1) }
+
+    /// In v2 a sampled curve leaves a NaN input lane unchanged. Compile with safe math.
+    public init(behavior: VideoBehaviorVersion) { self.behavior = behavior }
+
+    static func hlgParameters(peak: Double, gamma: Double, inverse: Bool) throws -> (Float, Float) {
+        let luminance = Float(peak)
+        let exponent = Float(inverse ? 1 / gamma - 1 : gamma - 1)
+        guard luminance.isFinite, luminance > 0, gamma.isFinite, gamma > 0, exponent.isFinite else {
+            throw ColorError("HLG display requires a positive Float peak, positive gamma and finite Float exponent.")
+        }
+        return (luminance, exponent)
+    }
+
+    /// Metal statements for one stage. Throws for invalid sampled curves, unsupported HLG
+    /// parameters or exceeded lane or buffer limits.
     public mutating func emit(_ stage: TransformStage) throws -> String {
         // CPU representation expands UInt16 generic tables to Float. Limit the combined buffer
         // before appending each stage so multiple individually valid tables remain bounded.
@@ -46,6 +61,7 @@ public struct MetalStageEmitter: Sendable {
             }
             let offset = coefficients.count
             let n = samples.count
+            if behavior == .v2 { code += "if (!isnan(v[\(c)])) " }
             code += """
                 { float f = saturate(v[\(c)]) * \(n-1).0f;
                   uint i = min(uint(f), \(n-2)u);
@@ -76,6 +92,7 @@ public struct MetalStageEmitter: Sendable {
         case .transfer(let c, let f, let encoding):
             code += "v[\(c)] = " + f.metalExpression(input: "v[\(c)]", encoding: encoding) + ";\n"
         case .hlgDisplay(let peak, let gamma, let inverse):
+            _ = try Self.hlgParameters(peak: peak, gamma: gamma, inverse: inverse)
             code +=
                 "v.xyz *= " + HLGDisplay.metalFactor(rgb: "v.xyz", peak: peak, gamma: gamma, inverse: inverse)
                 + ";\n"

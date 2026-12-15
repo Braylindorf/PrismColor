@@ -91,7 +91,7 @@ public struct UberKernel: Sendable {
     public static func supports(_ plan: TransformPlan) -> Bool {
         var uniforms = VideoUniforms()
         var parameters = Parameters()
-        return (try? encodeStages([], plan: plan, into: &uniforms, &parameters)) != nil
+        return (try? encodeStages([], plan: plan, behavior: .v1, into: &uniforms, &parameters)) != nil
     }
 
     /// Whether the source, color plan, alpha policy and matte output mode are eligible for the uber fallback.
@@ -115,7 +115,7 @@ public struct UberKernel: Sendable {
         let signal = try source.signalStages(behavior: behavior)
         var uniforms = VideoUniforms(source: VideoSourceUniforms(source, behavior: behavior), alpha: alpha)
         var parameters = Parameters()
-        let coefficients = try encodeStages(signal, plan: plan, into: &uniforms, &parameters)
+        let coefficients = try encodeStages(signal, plan: plan, behavior: behavior, into: &uniforms, &parameters)
         parameters.matteMode = switch matte {
         case .sourceAlpha: 0
         case .replace: 1
@@ -197,8 +197,8 @@ public struct UberKernel: Sendable {
     }
 
     private static func encodeStages(
-        _ signal: [TransformStage], plan: TransformPlan, into uniforms: inout VideoUniforms,
-        _ parameters: inout Parameters
+        _ signal: [TransformStage], plan: TransformPlan, behavior: VideoBehaviorVersion,
+        into uniforms: inout VideoUniforms, _ parameters: inout Parameters
     ) throws -> [Float] {
         // Analytic stages can expand into several uber stages, so check the lower bound before any source.
         let minimum = signal.count + plan.stages.count
@@ -208,7 +208,7 @@ public struct UberKernel: Sendable {
         guard plan.inputs <= 4, plan.outputs <= 4 else {
             throw ColorError("The uber kernel supports at most four color lanes.")
         }
-        var encoder = StageEncoder()
+        var encoder = StageEncoder(behavior: behavior)
         for stage in signal { try encoder.append(stage) }
         let signalCount = encoder.stages.count
         for stage in plan.stages { try encoder.append(stage) }
@@ -226,6 +226,7 @@ public struct UberKernel: Sendable {
 
     /// Collects uber stages and their `curves` data in order.
     private struct StageEncoder {
+        let behavior: VideoBehaviorVersion
         var stages = [VideoUniformStage]()
         var coefficients = [Float]()
         /// The `curves` offset of the plan's ACES 2.0 Output Transform data, if any.
@@ -245,6 +246,7 @@ public struct UberKernel: Sendable {
                 }
                 var result = try encodeStage(stage)
                 result.function = UInt32(coefficients.count)
+                result.row0.x = behavior == .v2 ? 1 : 0 // Preserve NaN before indexing.
                 coefficients += samples
                 stages.append(result)
                 return
@@ -530,11 +532,8 @@ public struct UberKernel: Sendable {
         case .hlgDisplay(let peak, let gamma, let inverse):
             result.kind = StageKind.hlgDisplay.rawValue
             result.flags = inverse ? inverseFlag : 0
-            result.row0.x = Float(peak)
-            result.row0.y = Float(inverse ? 1 / gamma - 1 : gamma - 1)
-            guard result.row0.x.isFinite, result.row0.x > 0, result.row0.y.isFinite else {
-                throw ColorError("HLG display peak and exponent must fit the uber kernel's Float uniforms.")
-            }
+            (result.row0.x, result.row0.y) = try MetalStageEmitter.hlgParameters(
+                peak: peak, gamma: gamma, inverse: inverse)
         case .clampNegative:
             result.kind = StageKind.clampNegative.rawValue
         case .clampUnit(let channel):
@@ -719,6 +718,7 @@ public struct UberKernel: Sendable {
                     break;
                 }
                 case \(StageKind.sampled.rawValue)u: {
+                    if (stage.row0.x != 0.f && isnan(v[stage.channel])) break;
                     float f = saturate(v[stage.channel]) * float(stage.flags - 1u);
                     uint low = min(uint(f), stage.flags - 2u);
                     uint offset = stage.function + low;

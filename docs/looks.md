@@ -408,7 +408,9 @@ specification's examples. `Double` values use shortest round-trip decimal, signe
 escape `"`, and tab, LF and CR become character references. `Info` and its children are written without added white
 space, so their text is exact. The writer throws `CLFError` for characters XML 1.0 excludes, invalid metadata names,
 non-finite numbers, `rawHalfs` values that are not finite half floats, and array counts that disagree with a node's
-dimensions. The model does not keep the `ProcessList`'s own `xmlns` or `xml:lang`, so they do not survive a read and
+dimensions. Export enforces `CLFLimits` for element count, document bytes and per-element text. Text counts
+decoded UTF-8 bytes before escaping, including indentation and line endings in the containing element.
+The model does not keep the `ProcessList`'s own `xmlns` or `xml:lang`, so they do not survive a read and
 write.
 
 `CLFProcessList(lookupTable:id:name:descriptions:inputDescriptor:outputDescriptor:)` and `BakedLUT.clfProcessList(…)`

@@ -11,10 +11,11 @@ use the analytic path in `PrismColorCore`. ICC assets enter through [SceneBridge
 A deliberate numerical change adds an opt-in case and fixtures for both behaviors while preserving
 the output of existing cases.
 
-Opt into `.v2` for full-range MSB-packed RGB, HSL precision near black and narrow CLF domains.
+Opt into `.v2` for full-range MSB-packed RGB, HSL precision near black, narrow CLF domains and
+NaN propagation in Metal sampled curves.
 Pass the same version to `VideoSourceFetch`, `FusedVideoKernel`, the source-aware `UberKernel.supports`
-and `UberKernel.encode`. These arguments select the source decoding. Build the color plan with the same
-version separately, including each qualifier and its inner stages. `ColorPipeline` rejects mismatched
+and `UberKernel.encode`. The kernels use this version for source decoding and sampled curves.
+Build the color plan with the same version separately, including each qualifier and its inner stages. `ColorPipeline` rejects mismatched
 versions for grading, keying, spill suppression and broadcast legalization.
 
 `VideoContractAuditTests` (`PrismColorCatalogTests`) compares explicit `behavior: .v1` calls with their
@@ -466,7 +467,7 @@ The stage kinds and transfer IDs are part of `.v1`:
 | 5 | `.clampNegative` | — |
 | 6 | `.clampUnit` | `channel` |
 | 7 | `.channels` | two bits per source lane in `channel`, lane count in `flags` |
-| 8 | `.sampled` | `channel`, `curves` offset in `function`, sample count in `flags` |
+| 8 | `.sampled` | `channel`, `curves` offset in `function`, sample count in `flags`, `row0.x` is 1 to preserve NaN in `.v2` and 0 in `.v1` |
 | 9 | analytic stage | variant in `function`, `curves` offset in `flags`, tone-curve point count, packed hue-curve point counts or CLF lane forms in `channel` |
 
 | Variant | Analytic structure |

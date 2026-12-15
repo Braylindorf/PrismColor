@@ -8,6 +8,21 @@ import PrismColorMetal
 import Testing
 import simd
 
+@Test func hlgParametersMustFitMetal() throws {
+    for inverse in [false, true] {
+        for (peak, gamma) in [(1e-60, 1.2), (1e42, 1.2), (1000, inverse ? 1e-60 : 1e42)] {
+            let stage = TransformStage.hlgDisplay(peak: peak, gamma: gamma, inverse: inverse)
+            let plan = try TransformPlan(inputs: 3, stages: [stage])
+            #expect(!UberKernel.supports(plan))
+            #expect(throws: ColorError.self) { _ = try MetalProgram(plan) }
+            #expect(throws: ColorError.self) {
+                var emitter = MetalStageEmitter()
+                _ = try emitter.emit(stage)
+            }
+        }
+    }
+}
+
 /// Plans that exercise every stage form `MetalProgram` emits, plus real ICC display plans.
 private func emitterCorpus() throws -> [(String, TransformPlan)] {
     var plans = [(String, TransformPlan)]()

@@ -242,13 +242,13 @@ public struct FusedVideoKernel: Sendable {
         try alpha.validate(plan)
         try matte.validate(plan)
         let signalStages = try descriptor.signalStages(behavior: behavior)
-        var emitter = MetalStageEmitter()
+        var emitter = MetalStageEmitter(behavior: behavior)
         var signal = ""
         for stage in signalStages { signal += try emitter.emit(stage) }
         guard emitter.coefficients.isEmpty, emitter.grid == 0 else {
             throw ColorError("Video signal stages carry no host data.")
         }
-        program = try MetalProgram(plan)
+        program = try MetalProgram(plan, behavior: behavior)
         var uniforms = VideoUniforms(source: VideoSourceUniforms(descriptor, behavior: behavior), alpha: alpha)
         uniforms.source.signalStageCount = UInt32(signalStages.count)
         uniforms.outputs = UInt32(plan.outputs)

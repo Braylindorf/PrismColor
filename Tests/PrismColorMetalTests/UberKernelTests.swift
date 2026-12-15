@@ -245,6 +245,34 @@ struct UberKernelTests {
         }
     }
 
+    @Test func sampledCurveNonfiniteLanes() async throws {
+        let gpu = try await GPU()
+        let pixels: [SIMD4<Float>] = [
+            [.nan, 0.5, 1, 0.25], [.infinity, .nan, -.infinity, 0.5], [-0.0, 0.0, .nan, 1]
+        ]
+        let source = try rgbaSource(width: pixels.count)
+        let texture = try gpu.texture(.rgba32Float, width: pixels.count, height: 1, data: pixels)
+        let plan = try TransformPlan(inputs: 3, stages: (0..<3).map {
+            .sampled(channel: $0, samples: [0.25, 0.75])
+        })
+        for version in [VideoBehaviorVersion.v1, .v2] {
+            let result = try gpu.compareFused(source: source, plan: plan, plane0: texture, behavior: version)
+            for (i, pixel) in pixels.enumerated() {
+                let reference = try plan.referenceEvaluate(SIMD4<Double>(pixel))
+                for output in [result.fused[i], result.uber[i]] {
+                    for lane in 0..<3 {
+                        if reference[lane].isNaN {
+                            #expect(version == .v1 ? output[lane] == 0.25 : output[lane].isNaN)
+                        } else {
+                            #expect(output[lane] == Float(reference[lane]))
+                        }
+                    }
+                    #expect(output.w == pixel.w)
+                }
+            }
+        }
+    }
+
     @Test func stagesAlphaAndFrozenOutput() async throws {
         let gpu = try await GPU()
         let samples: [SIMD4<Float>] = [

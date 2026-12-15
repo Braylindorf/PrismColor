@@ -11,11 +11,16 @@ public struct MetalProgram: Sendable {
     public let outputs: Int
 
     public init(_ plan: TransformPlan) throws {
+        try self.init(plan, behavior: .v1)
+    }
+
+    /// Selects the sampled curve NaN policy. Use safe math for v2, as in `VideoUniforms.compileOptions()`.
+    public init(_ plan: TransformPlan, behavior: VideoBehaviorVersion) throws {
         guard plan.inputs <= 4, plan.outputs <= 4 else {
             throw ColorError("Metal packed samples support at most four channels.")
         }
         var code = ""
-        var emitter = MetalStageEmitter()
+        var emitter = MetalStageEmitter(behavior: behavior)
         for stage in plan.stages { code += try emitter.emit(stage) }
         grid = max(1, emitter.grid)
         table = emitter.table.isEmpty ? [.zero] : emitter.table

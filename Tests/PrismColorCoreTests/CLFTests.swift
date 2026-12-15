@@ -78,6 +78,38 @@ private func dump(_ list: CLFProcessList) -> String {
 }
 
 @Suite struct CLFTests {
+    @Test func exportCountsContainerWhitespace() throws {
+        let table = try FloatLookupTable(shaper: .init(samples: [.zero, .one]))
+        // One opening LF, then four spaces and one LF per description and per LUT node.
+        let count = (CLFLimits.textBytes - 1) / 5
+        let list = CLFProcessList(lookupTable: table, id: "x", descriptions: Array(repeating: "", count: count))
+        #expect(throws: CLFError(.limitExceeded(.textBytes), element: "ProcessList")) {
+            _ = try list.encodedData()
+        }
+    }
+
+    @Test func exportCountsDecodedUTF8PerElement() throws {
+        let table = try FloatLookupTable(shaper: .init(samples: [.zero, .one]))
+        let prefix = "色&<"
+        let limit = prefix + String(repeating: "x", count: CLFLimits.textBytes - prefix.utf8.count)
+        for text in [String(limit.dropLast()), limit] {
+            let list = CLFProcessList(lookupTable: table, id: "text", descriptions: [text], inputDescriptor: "in")
+            #expect(try CLFProcessList(xml: list.encodedXML()) == list)
+            #expect(try CLFProcessList(data: list.encodedData()) == list)
+        }
+        let over = limit + "x"
+        let cases = [
+            ("Description", CLFProcessList(lookupTable: table, id: "text", descriptions: [over])),
+            ("InputDescriptor", CLFProcessList(lookupTable: table, id: "text", inputDescriptor: over)),
+            ("OutputDescriptor", CLFProcessList(lookupTable: table, id: "text", outputDescriptor: over))
+        ]
+        for (element, list) in cases {
+            let error = CLFError(.limitExceeded(.textBytes), element: element)
+            #expect(throws: error) { _ = try list.encodedXML() }
+            #expect(throws: error) { _ = try list.encodedData() }
+        }
+    }
+
     // MARK: Specification examples
 
     /// LUT1D, Example 1.
