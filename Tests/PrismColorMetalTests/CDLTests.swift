@@ -91,6 +91,24 @@ struct CDLTests {
         <SATNode><Saturation>1</Saturation></SATNode>
         """
 
+    @Test(arguments: [CDLDocument.Kind.cc, .ccc, .cdl])
+    func indentedNumericElements(kind: CDLDocument.Kind) throws {
+        let parameters = try CDLParameters(offset: [-0.25, 0, 0.5], saturation: 0.75, style: .clamped)
+        let document = try CDLDocument(kind: kind, corrections: [.init(parameters: parameters, id: "A")])
+        let xml = String(decoding: try document.xmlData(), as: UTF8.self)
+        for tag in ["Slope", "Offset", "Power", "Saturation"] {
+            let close = "</\(tag)>"
+            for whitespace in ["  ", "\t\t", "\r\n    ", "\n\t "] {
+                let indented = xml.replacingOccurrences(of: close, with: whitespace + close)
+                #expect(try CDLDocument.read(Data(indented.utf8), style: .clamped) == document)
+            }
+            for extra in ["  2  ", "\n\tbad", "\u{00a0}"] {
+                let malformed = xml.replacingOccurrences(of: close, with: extra + close)
+                #expect(throws: ColorError.self) { try CDLDocument.read(Data(malformed.utf8), style: .clamped) }
+            }
+        }
+    }
+
     @Test func alternateSpellingAndPrefixedNamespace() throws {
         let xml = """
             <cdl:ColorCorrection xmlns:cdl="urn:ASC:CDL:v1.2" id="A">

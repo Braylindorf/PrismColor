@@ -478,8 +478,9 @@ private final class CDLXMLReader: NSObject, XMLParserDelegate {
             }
         case .slope, .offset, .power, .saturation:
             let count = frame.tag == .saturation ? 1 : 3
-            let tokens = text.utf8.split(maxSplits: count, whereSeparator: Self.isSpace)
-            let values = tokens.compactMap { token -> Double? in
+            // Leave room for one extra token so trailing XML whitespace never becomes an unsplit remainder.
+            let tokens = text.utf8.split(maxSplits: count + 1, whereSeparator: Self.isSpace)
+            let values = tokens.prefix(count).compactMap { token -> Double? in
                 guard token.allSatisfy({ (48...57).contains($0) || [43, 45, 46, 69, 101].contains($0) }) else {
                     return nil
                 }

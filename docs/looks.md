@@ -80,6 +80,8 @@ is positive, and every coefficient must convert to a finite `Float`. On the devi
 IDs, description scope and correction order. `xmlData()` writes coefficients and metadata as UTF-8. The XML
 describes the forward correction only, so a `CDLDocument` rejects inverse corrections.
 On read, corrections are forward and the caller supplies the clamping style and behavior version.
+Slope, Offset and Power each take three numbers. Saturation takes one. XML spaces, tabs and line breaks
+may surround or separate the numbers, including indentation before a closing tag.
 Use a CLF `ASC_CDL` node to declare an inverse in the file. A document is limited to 4 MiB,
 4,096 corrections, 65,536 elements and five levels of nesting. The reader rejects document type
 declarations and disables external entity resolution. `CDLTests` freezes worked values for both forms

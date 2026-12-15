@@ -26,6 +26,14 @@ public enum TransferFunction: Equatable, Sendable {
     /// scene light as `docs/video.md` defines it for the curve.
     case log(LogCurve)
 
+    /// Camera and grading logs use relative scene light and may need a video code-range mapping.
+    var isLog: Bool {
+        switch self {
+        case .log, .vLog: true
+        default: false
+        }
+    }
+
     public func decode(_ x: Double) -> Double { evaluate(x, inverse: false) }
     public func encode(_ x: Double) -> Double { evaluate(x, inverse: true) }
     public func decode(_ values: [Float]) -> [Float] { values.map { evaluate($0, inverse: false) } }

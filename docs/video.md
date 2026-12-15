@@ -99,6 +99,8 @@ Convert between them with `EncodingConversion`. ACES and ARRI spaces request CAT
 between different whites unless the other endpoint requests CAT16. With either opt-in CAT and one
 shared white, the linear gamut step uses the native primary matrices. Each catalog log space uses
 its owner's curve through `TransferFunction.log(_:)`, with `.vLog` for Panasonic V-Log.
+Both forms require `GrayEncoding` with `reference: .scene` and a relative reference white.
+For V-Log at unit scene white, use `try GrayEncoding(transfer: .vLog, reference: .scene)`.
 `profileCapability(_:mode:format:operation:)` gives their decisions per sample format.
 
 ## CICP and video signal description
@@ -157,6 +159,10 @@ description with optional MDCV and CLL.
   `.identity` on a Y'CbCr format throw `unsupportedCodePoint`. Unspecified (2) removes the attachment. On
   reads, a string CoreVideo does not recognize, `DV420` chroma siting and a log transfer identifier (Apple
   Log) throw `unrecognizedValue`.
+- **Reusing extensions** with `makeFormatDescription` replaces the color fields and range with the
+  supplied metadata. An absent field clears its previous value, including gamma, chroma location,
+  mastering display and content light levels. Both log transfer keys are removed. Unrelated extensions
+  such as `FormatName` are preserved.
 - **Range** comes from the pixel format's `kCVPixelFormatComponentRange`. Writing a description whose range
   differs throws `rangeMismatch`. A format description whose subtype is not a pixel format takes the range
   from `FullRangeVideo`, narrow when absent; a `FullRangeVideo` that contradicts the pixel format throws.

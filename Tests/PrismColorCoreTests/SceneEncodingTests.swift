@@ -3,6 +3,21 @@ import PrismColorCore
 import Testing
 import simd
 
+@Test(arguments: [TransferFunction.vLog, .log(.sLog3)])
+func cameraLogsRequireRelativeSceneLight(_ transfer: TransferFunction) throws {
+    #expect(throws: ColorError.self) { try GrayEncoding(transfer: transfer) }
+    for reference in [LightReference.display, .scene] {
+        #expect(throws: ColorError.self) {
+            try GrayEncoding(transfer: transfer, reference: reference, referenceWhite: .candelasPerSquareMetre(100))
+        }
+    }
+    let scene = try GrayEncoding(transfer: transfer, reference: .scene)
+    let middleGray = transfer.encode(0.18)
+    #expect(abs(scene.toD50(middleGray).y - 0.18) < 1e-12)
+    let scaled = try GrayEncoding(transfer: transfer, reference: .scene, referenceWhite: .relative(2))
+    #expect(abs(scaled.toD50(middleGray).y - 0.36) < 1e-12)
+}
+
 @Test func bradfordEncodingMatrixBits() throws {
     let srgb = try sceneSRGB(reference: .display)
     let tone = srgb.tone

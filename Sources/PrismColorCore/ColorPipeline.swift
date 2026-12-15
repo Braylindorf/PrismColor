@@ -666,11 +666,7 @@ public struct ColorPipeline: Sendable {
         where tagged == code && declared != transfer {
             throw .videoSource("The signal's CICP transfer \(code.rawValue) contradicts the declared encoding.")
         }
-        let log: Bool = switch declared {
-        case .log, .vLog: true
-        default: false
-        }
-        guard log, descriptor.signal.range == .narrow, mapping == .codeValues else { return [] }
+        guard declared.isLog, descriptor.signal.range == .narrow, mapping == .codeValues else { return [] }
         let bits: Int
         switch descriptor.packing {
         case .native(let b), .msbPacked(let b): bits = b
