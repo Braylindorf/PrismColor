@@ -271,6 +271,7 @@ public struct VideoSourceFetch: Hashable, Sendable {
     public let descriptor: VideoSourceDescriptor
     public let planes: [VideoSourcePlane]
     public let behavior: VideoBehaviorVersion
+    public let math: VideoMath
     private let chromaOrigin: SIMD2<Double>
 
     /// Validates `planes` against `descriptor` (count, dimensions, component counts and element types).
@@ -279,6 +280,10 @@ public struct VideoSourceFetch: Hashable, Sendable {
         planes: [VideoSourcePlane],
         behavior: VideoBehaviorVersion = .v1
     ) throws(VideoSourceFetchError) {
+        try self.init(descriptor: descriptor, planes: planes, math: behavior.math)
+    }
+
+    init(descriptor: VideoSourceDescriptor, planes: [VideoSourcePlane], math: VideoMath) throws(VideoSourceFetchError) {
         let expectedPlanes = descriptor.planes
         guard planes.count == expectedPlanes.count else {
             throw .planeCountMismatch(expected: expectedPlanes.count, actual: planes.count)
@@ -294,8 +299,9 @@ public struct VideoSourceFetch: Hashable, Sendable {
         }
         self.descriptor = descriptor
         self.planes = planes
-        self.behavior = behavior
-        self.chromaOrigin = descriptor.chromaOffset(behavior: behavior)
+        self.behavior = math.base
+        self.math = math
+        self.chromaOrigin = descriptor.chromaOffset(behavior: math.base)
     }
 
     /// Fetches one full-resolution normalized sample at luma texel `(x, y)`.
@@ -320,19 +326,19 @@ public struct VideoSourceFetch: Hashable, Sendable {
         return output
     }
 
-    /// Fetches texel `(x, y)` and evaluates `descriptor.signalStages(behavior:)` through
+    /// Fetches texel `(x, y)` and evaluates `math.signalStages(for:)` through
     /// `TransformPlan.referenceEvaluate(_:)` to produce straight R′G′B′ with alpha in lane 3.
     public func fetchRGB(x: Int, y: Int) throws -> SIMD4<Double> {
         let sample = try fetch(x: x, y: y)
-        let stages = try descriptor.signalStages(behavior: behavior)
+        let stages = try math.signalStages(for: descriptor)
         let plan = try TransformPlan(inputs: 3, stages: stages)
         return try plan.referenceEvaluate(sample)
     }
 
-    /// Fetches every texel in row-major order and evaluates `descriptor.signalStages(behavior:)` through
+    /// Fetches every texel in row-major order and evaluates `math.signalStages(for:)` through
     /// `TransformPlan.referenceEvaluate(_:)` to produce straight R′G′B′ with alpha in lane 3.
     public func fetchRGB() throws -> [SIMD4<Double>] {
-        let stages = try descriptor.signalStages(behavior: behavior)
+        let stages = try math.signalStages(for: descriptor)
         let plan = try TransformPlan(inputs: 3, stages: stages)
         let width = descriptor.width
         let height = descriptor.height

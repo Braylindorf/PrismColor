@@ -38,7 +38,7 @@ public struct GrayEncoding: Sendable {
             throw ColorError("PQ requires absolute display luminance.")
         }
         if transfer == .hlg, reference != .scene { throw ColorError("Apply the HLG OOTF explicitly to scene light.") }
-        if case .log = transfer, reference != .scene || referenceWhite.absolute {
+        if transfer.isLog, reference != .scene || referenceWhite.absolute {
             throw ColorError("Log encodings carry relative scene light.")
         }
         self.white = white

@@ -509,6 +509,18 @@ private let outputFixtures: [(Preset, ColorPipeline.PresetDisplay, [SIMD3<Double
         let rangeDecoded = try decoded(.narrow, .rangeDecoded, code: 420)
         #expect(abs(rangeDecoded - TransferFunction.log(.sLog3).decode((420.0 - 64) / 876)) < 1e-7)
         #expect(abs(rangeDecoded - 0.173) < 1e-3)
+        // V-Log has its own transfer case but uses the same narrow-range code mapping.
+        let vLog = try Spaces.scene((0.64, 0.33), (0.30, 0.60), (0.15, 0.06), transfer: .vLog)
+        let rec709 = try Spaces.scene((0.64, 0.33), (0.30, 0.60), (0.15, 0.06), transfer: .gamma(1))
+        let panasonic = try video(.narrow, code: 433)
+        let signal = try VideoSourceFetch(descriptor: panasonic.descriptor, planes: panasonic.planes).fetchRGB(x: 0, y: 0)
+        for (mapping, input) in [(ColorPipeline.LogCodeMapping.codeValues, 433.0 / 1023),
+                                 (.rangeDecoded, (433.0 - 64) / 876)] {
+            let route = try ColorPipeline(source: .video(panasonic.descriptor, encoding: vLog, logCodes: mapping),
+                                          workingSpace: vLog, view: .bypass, display: .export(rec709))
+            let output = try AlphaPolicy.straight.referenceEvaluate(route.plan, signal)
+            #expect(abs(output.y - TransferFunction.vLog.decode(input)) < 1e-7)
+        }
         // Only a narrow-range log source with `.codeValues` adds the stage.
         let narrow = try video(.narrow, code: 512), full = try video(.full, code: 512)
         #expect(try pipeline(narrow, .codeValues).plan.stages.count == pipeline(full, .codeValues).plan.stages.count + 1)

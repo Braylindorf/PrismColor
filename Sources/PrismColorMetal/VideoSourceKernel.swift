@@ -19,8 +19,8 @@ import PrismColorCore
 ///
 /// 1. Threads outside `uniforms.source.size` return.
 /// 2. `s = prismFetchSource(plane0, plane1, uniforms.source, position)`.
-/// 3. The signal stages (`VideoSourceDescriptor.signalStages()`) map `s.xyz` to straight-or-associated
-///    R′G′B′; they are affine and exactly invertible, so they run before the alpha policy.
+/// 3. The signal stages (`VideoSourceDescriptor.signalStages(behavior:)`) map `s.xyz` to straight or
+///    associated R′G′B′ before the alpha policy. BT.2020 constant luminance includes nonlinear decoding.
 /// 4. `c = prismAlphaIn(s, uniforms)`, the color plan on `c`, then `prismAlphaOut(c, s.w, uniforms)`.
 /// 5. `output.write(result, position)`: the plan's first three output lanes and alpha.
 public enum VideoSourceKernel {
@@ -236,20 +236,25 @@ public struct FusedVideoKernel: Sendable {
         descriptor: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy,
         matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
     ) throws {
+        try self.init(descriptor: descriptor, plan: plan, alpha: alpha, matte: matte, math: behavior.math)
+    }
+
+    init(descriptor: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy,
+         matte: VideoMatteOutput, math: VideoMath) throws {
         guard plan.inputs == 3, (3...4).contains(plan.outputs) else {
             throw ColorError("A video color plan takes three channels and returns three or four.")
         }
         try alpha.validate(plan)
         try matte.validate(plan)
-        let signalStages = try descriptor.signalStages(behavior: behavior)
-        var emitter = MetalStageEmitter()
+        let signalStages = try math.signalStages(for: descriptor)
+        var emitter = MetalStageEmitter(math: math)
         var signal = ""
         for stage in signalStages { signal += try emitter.emit(stage) }
         guard emitter.coefficients.isEmpty, emitter.grid == 0 else {
             throw ColorError("Video signal stages carry no host data.")
         }
-        program = try MetalProgram(plan)
-        var uniforms = VideoUniforms(source: VideoSourceUniforms(descriptor, behavior: behavior), alpha: alpha)
+        program = try MetalProgram(plan, math: math)
+        var uniforms = VideoUniforms(source: VideoSourceUniforms(descriptor, behavior: math.base), alpha: alpha)
         uniforms.source.signalStageCount = UInt32(signalStages.count)
         uniforms.outputs = UInt32(plan.outputs)
         self.uniforms = uniforms

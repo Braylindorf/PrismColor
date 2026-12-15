@@ -59,6 +59,7 @@ public struct Qualifier: Hashable, Sendable {
     public let invert: Bool
     public let gamma: Double
     public let behavior: VideoBehaviorVersion
+    public let math: VideoMath
 
     /// The values the equations read, in `curves` order (`Slot`).
     private let coefficients: [Double]
@@ -80,6 +81,14 @@ public struct Qualifier: Hashable, Sendable {
     public init(space: Space, hue: Window? = nil, saturation: Window? = nil, luma: Window? = nil,
                 neutralSaturation: Double? = nil, neutralHueWeight: Double = 0, invert: Bool = false,
                 gamma: Double = 1, behavior: VideoBehaviorVersion = .v1) throws {
+        try self.init(space: space, hue: hue, saturation: saturation, luma: luma, neutralSaturation: neutralSaturation,
+                      neutralHueWeight: neutralHueWeight, invert: invert, gamma: gamma, math: behavior.math)
+    }
+
+    init(space: Space, hue: Window?, saturation: Window?, luma: Window?, neutralSaturation: Double?,
+         neutralHueWeight: Double, invert: Bool, gamma: Double, math: VideoMath) throws {
+        let behavior = math.base
+        self.math = math
         let neutralSaturation = neutralSaturation ?? Self.defaultNeutralSaturation(space)
         for window in [hue, saturation, luma].compactMap({ $0 }) {
             let values = [window.center, window.width, window.softness, window.width / 2 + window.softness]
@@ -167,7 +176,7 @@ public struct Qualifier: Hashable, Sendable {
     private var conversion: GradingSpaceConversion {
         switch space {
         case .oklch(let primaries): GradingSpaceConversion(.oklch(primaries), behavior: behavior)
-        case .hsl: GradingSpaceConversion(.hsl, behavior: behavior)
+        case .hsl: math.gradingConversion(.hsl)
         }
     }
 

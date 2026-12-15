@@ -409,12 +409,15 @@ private func hdrMetadata(_ testCase: PixelFormatCase) -> VideoColorMetadata {
 
     // Apple Log has no H.273 transfer, so it fails instead of reading as unspecified; a write clears it.
     CVBufferSetAttachment(buffer, kCVImageBufferLogTransferFunctionKey, kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
+    CVBufferSetAttachment(buffer, kCMFormatDescriptionExtension_LogTransferFunction,
+                          kCVImageBufferLogTransferFunction_AppleLog, .shouldPropagate)
     #expect(throws: VideoMetadataError.unrecognizedValue(.transfer, value: kCVImageBufferLogTransferFunction_AppleLog as String)) {
         try VideoColorBridge.metadata(of: buffer)
     }
     let hlg = VideoColorMetadata(signal: .init(primaries: .bt2020, transfer: .hlg, matrix: .bt2020NonConstant))
     try VideoColorBridge.setMetadata(hlg, on: buffer)
     #expect(attachment(buffer, kCVImageBufferLogTransferFunctionKey).value == nil)
+    #expect(attachment(buffer, kCMFormatDescriptionExtension_LogTransferFunction).value == nil)
     #expect(try VideoColorBridge.metadata(of: buffer) == hlg)
     try VideoColorBridge.setMetadata(.init(signal: .init(primaries: .unspecified, transfer: .unspecified, matrix: .unspecified)), on: buffer)
 
@@ -470,6 +473,46 @@ private func hdrMetadata(_ testCase: PixelFormatCase) -> VideoColorMetadata {
     #expect(CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_HEVC, width: 64, height: 32,
         extensions: nil, formatDescriptionOut: &bare) == noErr)
     #expect(try VideoColorBridge.metadata(of: try #require(bare)).signal.range == .narrow)
+}
+
+@Test func reusedExtensionsRespectRGBIdentity() throws {
+    let rgb = VideoColorMetadata(signal: .init(primaries: .bt709, transfer: .bt709, matrix: .identity, range: .full))
+    let format = try VideoColorBridge.makeFormatDescription(
+        codecType: kCVPixelFormatType_32BGRA, width: 16, height: 16, metadata: rgb,
+        additionalExtensions: [kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                               kCMFormatDescriptionExtension_FullRangeVideo: false])
+    #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCVImageBufferYCbCrMatrixKey) == nil)
+    #expect(try VideoColorBridge.metadata(of: format) == rgb)
+}
+
+@Test func reusedExtensionsClearAbsentColorFields() throws {
+    let hdr = VideoColorMetadata(
+        signal: .init(primaries: .bt2020, transfer: .pq, matrix: .bt2020NonConstant, range: .full,
+                      chromaLocation: .left), masteringDisplay: p3Mastering, contentLightLevel: cll)
+    let codec = kCMVideoCodecType_HEVC
+    var previous = try VideoColorBridge.formatDescriptionExtensions(for: hdr, codecType: codec)
+    previous[kCMFormatDescriptionExtension_FormatName] = "HEVC" as CFString
+    previous[kCVImageBufferGammaLevelKey] = 2.2 as CFNumber
+    previous[kCVImageBufferLogTransferFunctionKey] = kCVImageBufferLogTransferFunction_AppleLog
+    previous[kCMFormatDescriptionExtension_LogTransferFunction] = kCVImageBufferLogTransferFunction_AppleLog
+    for signal in [
+        VideoSignalDescription(primaries: .bt709, transfer: .bt709, matrix: .bt709, range: .narrow),
+        VideoSignalDescription(primaries: .unspecified, transfer: .unspecified, matrix: .unspecified, range: .narrow)
+    ] {
+        let metadata = VideoColorMetadata(signal: signal)
+        let format = try VideoColorBridge.makeFormatDescription(
+            codecType: codec, width: 64, height: 32, metadata: metadata, additionalExtensions: previous)
+        let extensions = try #require(CMFormatDescriptionGetExtensions(format) as? [String: Any])
+        #expect(extensions[kCMFormatDescriptionExtension_FormatName as String] as? String == "HEVC")
+        #expect(extensions[kCMFormatDescriptionExtension_FullRangeVideo as String] as? Bool == false)
+        for key in [kCVImageBufferGammaLevelKey, kCVImageBufferLogTransferFunctionKey,
+                    kCMFormatDescriptionExtension_LogTransferFunction, kCVImageBufferChromaLocationTopFieldKey,
+                    kCVImageBufferChromaLocationBottomFieldKey, kCVImageBufferMasteringDisplayColorVolumeKey,
+                    kCVImageBufferContentLightLevelInfoKey] {
+            #expect(extensions[key as String] == nil)
+        }
+        #expect(try VideoColorBridge.metadata(of: format) == metadata)
+    }
 }
 
 @Test func formatDescriptionRejectsContradictoryRange() throws {

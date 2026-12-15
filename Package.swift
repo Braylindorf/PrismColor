@@ -3,7 +3,8 @@ import PackageDescription
 
 // PrismColor — the color engine inside Chroma, the image editor for macOS.
 // Module graph (arrows = "depends on"):
-//   PrismColorCatalog → PrismColorApple → PrismColorCore ← PrismColorMetal
+//   PrismColorCatalog → PrismColorApple → PrismColorCore
+//   PrismColorCatalog → PrismColorCore ← PrismColorMetal
 //   PrismColorVideo → PrismColorCore, PrismColorMetal
 // Only Apple frameworks are used. No third-party packages.
 

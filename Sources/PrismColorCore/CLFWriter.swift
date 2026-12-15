@@ -21,7 +21,7 @@ extension CLFProcessList {
     ///
     /// Throws `CLFError` when the model cannot be written: text holding a character XML 1.0 excludes, a
     /// metadata name that is not an XML name, a non-finite number, a `rawHalfs` value that is not a finite half
-    /// float, or array counts that disagree with the node's dimensions.
+    /// float, array counts that disagree with the node's dimensions, or text or output exceeding `CLFLimits`.
     public func encodedXML() throws(CLFError) -> String {
         var writer = CLFXMLWriter()
         writer.output += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -35,12 +35,14 @@ extension CLFProcessList {
         if let inputDescriptor { try writer.text("InputDescriptor", inputDescriptor, depth: 1) }
         if let outputDescriptor { try writer.text("OutputDescriptor", outputDescriptor, depth: 1) }
         if let info {
-            writer.indent(1)
-            try writer.metadata(info)
+            try writer.metadata(info, depth: 1)
             writer.output += "\n"
         }
         for node in nodes { try writer.node(node) }
         writer.output += "</ProcessList>\n"
+        guard writer.output.utf8.count <= CLFLimits.documentBytes else {
+            throw CLFError(.limitExceeded(.documentBytes))
+        }
         return writer.output
     }
 
@@ -52,13 +54,30 @@ extension CLFProcessList {
 
 private struct CLFXMLWriter {
     var output = ""
+    private var remainingElements = CLFLimits.elementCount
+    // The parser includes the opening LF, each child's indentation and LF, and the closing indentation
+    // in its parent's text. Only ProcessList and process nodes can have unbounded descriptive children.
+    private static let indentWidth = 4
+    private var listText = CLFLimits.textBytes - 1
+    private var nodeText = 0
 
     mutating func indent(_ depth: Int) {
-        output += String(repeating: "    ", count: depth)
+        output += String(repeating: " ", count: Self.indentWidth * depth)
     }
 
     mutating func open(_ name: String, _ attributes: [(String, String)], depth: Int, empty: Bool = false)
         throws(CLFError) {
+        guard remainingElements > 0 else { throw CLFError(.limitExceeded(.elementCount), element: name) }
+        remainingElements -= 1
+        if depth == 1 {
+            listText -= Self.indentWidth + 1
+            nodeText = CLFLimits.textBytes - 1 - Self.indentWidth
+        } else if depth == 2 {
+            nodeText -= 2 * Self.indentWidth + 1
+        }
+        guard listText >= 0 else { throw CLFError(.limitExceeded(.textBytes), element: "ProcessList") }
+        guard nodeText >= 0 else { throw CLFError(.limitExceeded(.textBytes), element: name) }
+        guard output.utf8.count <= CLFLimits.documentBytes else { throw CLFError(.limitExceeded(.documentBytes)) }
         indent(depth)
         output += "<" + name
         for (key, value) in attributes {
@@ -83,7 +102,7 @@ private struct CLFXMLWriter {
 
     /// A free-form element below `Info`: attributes in key order, its text, then its children, with nothing
     /// added between them, so the reader's concatenated text and child list come back unchanged.
-    mutating func metadata(_ element: CLFMetadata) throws(CLFError) {
+    mutating func metadata(_ element: CLFMetadata, depth: Int = 0) throws(CLFError) {
         guard Self.isName(element.name) else {
             throw CLFError(.malformedXML("\"\(element.name)\" is not an XML element name"), element: element.name)
         }
@@ -91,7 +110,7 @@ private struct CLFXMLWriter {
             throw CLFError(.malformedXML("\"\(key)\" is not an XML attribute name"), element: element.name)
         }
         let attributes = element.attributes.keys.sorted().map { ($0, element.attributes[$0] ?? "") }
-        try open(element.name, attributes, depth: 0)
+        try open(element.name, attributes, depth: depth)
         try Self.escape(element.text, attribute: false, element: element.name, into: &output)
         for child in element.children { try metadata(child) }
         output += "</" + element.name + ">"
@@ -151,8 +170,8 @@ private struct CLFXMLWriter {
                                   ("minOutValue", range.minOutValue), ("maxOutValue", range.maxOutValue)] {
                 guard let value else { continue }
                 let text = try Self.number(value, element: name)
-                indent(2)
-                output += "<\(name)>\(text)</\(name)>\n"
+                try open(name, [], depth: 2)
+                output += "\(text)</\(name)>\n"
             }
         case .lut1D(let lut):
             guard lut.components == 1 || lut.components == 3, lut.length >= 2,
@@ -168,7 +187,7 @@ private struct CLFXMLWriter {
                     }
                     return String(half.bitPattern)
                 }
-                array(dim: "\(lut.length) \(lut.components)", tokens: patterns, perLine: lut.components)
+                try array(dim: "\(lut.length) \(lut.components)", tokens: patterns, perLine: lut.components)
             } else {
                 try array(dim: "\(lut.length) \(lut.components)", lut.values, perLine: lut.components)
             }
@@ -202,19 +221,19 @@ private struct CLFXMLWriter {
             }
         case .ascCDL(let cdl):
             // ASC_CDL: the model holds nominal values for an absent SOPNode or SatNode, so both are written.
-            indent(2)
-            output += "<SOPNode>\n"
+            try open("SOPNode", [], depth: 2)
+            output += "\n"
             for (name, value) in [("Slope", cdl.slope), ("Offset", cdl.offset), ("Power", cdl.power)] {
                 let text = try Self.triple(value, element: name)
-                indent(3)
-                output += "<\(name)>\(text)</\(name)>\n"
+                try open(name, [], depth: 3)
+                output += "\(text)</\(name)>\n"
             }
             close("SOPNode", depth: 2)
-            indent(2)
-            output += "<SatNode>\n"
+            try open("SatNode", [], depth: 2)
+            output += "\n"
             let saturation = try Self.number(cdl.saturation, element: "Saturation")
-            indent(3)
-            output += "<Saturation>\(saturation)</Saturation>\n"
+            try open("Saturation", [], depth: 3)
+            output += "\(saturation)</Saturation>\n"
             close("SatNode", depth: 2)
         }
         close(element, depth: 1)
@@ -225,12 +244,12 @@ private struct CLFXMLWriter {
         var tokens: [String] = []
         tokens.reserveCapacity(values.count)
         for value in values { tokens.append(try Self.number(value, element: "Array")) }
-        array(dim: dim, tokens: tokens, perLine: perLine)
+        try array(dim: dim, tokens: tokens, perLine: perLine)
     }
 
-    mutating func array(dim: String, tokens: [String], perLine: Int) {
-        indent(2)
-        output += "<Array dim=\"\(dim)\">\n"
+    mutating func array(dim: String, tokens: [String], perLine: Int) throws(CLFError) {
+        try open("Array", [("dim", dim)], depth: 2)
+        output += "\n"
         var column = 0
         for token in tokens {
             if column == 0 { indent(3) } else { output += " " }
@@ -269,6 +288,10 @@ private struct CLFXMLWriter {
     /// U+FFFE and U+FFFF) cannot be written, even as references, and throw. CR is written as `&#13;` so line-end
     /// normalization keeps it; in attributes tab and LF are also references, so value normalization keeps them.
     static func escape(_ text: String, attribute: Bool, element: String, into output: inout String) throws(CLFError) {
+        // The parser counts decoded character data per element, before XML escaping and excluding attributes.
+        if !attribute && text.utf8.count > CLFLimits.textBytes {
+            throw CLFError(.limitExceeded(.textBytes), element: element)
+        }
         for scalar in text.unicodeScalars {
             switch scalar {
             case "&": output += "&amp;"

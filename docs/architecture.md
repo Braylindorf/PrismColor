@@ -204,7 +204,12 @@ Keep a CPU conversion path for unsupported plans, host compilation errors and Me
 
 `MetalStageEmitter` (`PrismColorMetal/MetalStageEmitter.swift`) emits the statements for one stage at a
 time and collects the stage's host data: sampled curves and multilinear tables in `coefficients` (bound
-as `curves`), and one uniform four-input ink table in `table`. `MetalProgram` concatenates its statements
+as `curves`), and one uniform four-input ink table in `table`. Standalone calls check lane indices (0…3),
+channel map width (1…4) and sampled curve length (2…65,536) before changing the emitter. Forward samples
+must be finite. `TransformPlan` also checks indices against the width of the preceding stage.
+Both Metal paths require the HLG peak to remain positive and finite as a Float and the derived exponent
+to fit a finite Float. The CPU keeps its Double range.
+`MetalProgram` concatenates its statements
 into `applyStages` inside the `convertSamples` and `cmykDisplay` kernels. `MetalEmitterTests` freezes the
 SHA-256 of the generated source and host data for a corpus covering every stage form and the system ICC
 display plans, so a change to emitted code shows as a failing test. To fuse a plan into an app's own
@@ -232,7 +237,10 @@ Metal statements then write `v.w` (nil leaves lane 3 alone); `FusedVideoKernel`'
 
 `TransformPlan.referenceEvaluate(_:)` (package access, `TransformPlanReference.swift`) is the CPU `Double`
 reference for the analytic stages video plans use, with `MetalProgram`'s lane rules. Sampled curves
-clamp an infinity to the corresponding edge and pass NaN through. ICC table, inverse ICC
+clamp an infinity to the corresponding edge and pass NaN through. Metal `.v1` maps a NaN input
+to the first sample. Use `VideoMath.v2.metalProgram(_:)`, `VideoMath.v2.metalStageEmitter()` or the
+[versioned video kernels](video.md#behavior-version) to preserve that lane like the CPU. Compile with `VideoUniforms.compileOptions()` for safe math.
+ICC table, inverse ICC
 curves, Lab and ink stages have their own references and throw here.
 See [SceneBridge](video.md#icc-assets-in-scene-linear-working-spaces)
 for an ICC source in a scene pipeline.

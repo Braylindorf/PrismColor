@@ -183,6 +183,26 @@ struct LUTPlanTests {
         #expect(maximum <= 4e-15)
     }
 
+    @Test func narrowUnclampedRange() throws {
+        let depths = Self.depths(.float32, .float32)
+        let list = try Self.processList("""
+            <Range \(depths) style="noClamp">
+                <minInValue>100</minInValue><maxInValue>100.001</maxInValue>
+                <minOutValue>0</minOutValue><maxOutValue>1</maxOutValue>
+            </Range>
+            """)
+        let plan = try VideoMath.v2.transformPlan(for: list)
+        let sample = SIMD4<Float>(100, 99.999, 100.002, 0.5)
+        let expected = (SIMD4<Double>(sample) - 100) * 1000
+        let cpu = try plan.referenceEvaluate(SIMD4<Double>(sample))
+        let gpu = try Self.render(plan, input: [sample])[0]
+        for lane in 0..<3 {
+            #expect(abs(cpu[lane] - expected[lane]) < 1e-6)
+            #expect(abs(Double(gpu[lane]) - expected[lane]) < 1e-6)
+        }
+        #expect(cpu.w == 0.5 && gpu.w == 0.5)
+    }
+
     @Test func rangeConstantAndOneSidedAlpha() throws {
         let depths = Self.depths(.float32, .float32)
         let cases = [
@@ -224,6 +244,13 @@ struct LUTPlanTests {
         #expect(try Self.processList(atLimit).transformPlan().stages.count == 1024)
         let overLimit = try Self.processList(atLimit + log)
         #expect(throws: LUTPlanError.tooManyStages(limit: 1024)) { try overLimit.transformPlan() }
+
+        let shifted = clamped.replacingOccurrences(of: "<minInValue>0", with: "<minInValue>0.5")
+        let shiftedLimit = String(repeating: shifted, count: 170) + String(repeating: log, count: 4)
+        #expect(try VideoMath.v2.transformPlan(for: Self.processList(shiftedLimit)).stages.count == 1024)
+        #expect(throws: LUTPlanError.tooManyStages(limit: 1024)) {
+            try VideoMath.v2.transformPlan(for: Self.processList(shiftedLimit + log))
+        }
 
         let half = """
             <LUT1D \(depths) halfDomain="true"><Array dim="65536 1">\(String(repeating: "0 ", count: 65_536))</Array></LUT1D>

@@ -29,7 +29,7 @@ private enum GradingStep {
     case matrix([Double])
     case cubeRoot, cube
     case labToLCh, lchToLab
-    case rgbToHSV, hsvToRGB, rgbToHSL, hslToRGB
+    case rgbToHSV, hsvToRGB, rgbToHSL(VideoMath), hslToRGB(VideoMath)
 }
 
 private func metalSteps(_ steps: [GradingStep], _ value: String) -> String {
@@ -137,10 +137,17 @@ public struct GradingSpaceConversion: Hashable, Sendable {
     public let inverse: Bool
     public let behavior: VideoBehaviorVersion
 
+    public let math: VideoMath
+
     public init(_ space: GradingSpace, inverse: Bool = false, behavior: VideoBehaviorVersion = .v1) {
+        self.init(space, inverse: inverse, math: behavior.math)
+    }
+
+    init(_ space: GradingSpace, inverse: Bool, math: VideoMath) {
+        self.math = math
         self.space = space
         self.inverse = inverse
-        self.behavior = behavior
+        self.behavior = math.base
     }
 
     /// Evaluate finite `Double` values.
@@ -173,7 +180,7 @@ public struct GradingSpaceConversion: Hashable, Sendable {
         case (.v1, .hsv):
             return [inverse ? .hsvToRGB : .rgbToHSV]
         case (.v1, .hsl):
-            return [inverse ? .hslToRGB : .rgbToHSL]
+            return [inverse ? .hslToRGB(math) : .rgbToHSL(math)]
         }
     }
 
@@ -186,8 +193,8 @@ public struct GradingSpaceConversion: Hashable, Sendable {
         case .lchToLab: lchToLab(v)
         case .rgbToHSV: rgbToHSV(v)
         case .hsvToRGB: hsvToRGB(v)
-        case .rgbToHSL: rgbToHSL(v)
-        case .hslToRGB: hslToRGB(v)
+        case .rgbToHSL(let version): rgbToHSL(v, version)
+        case .hslToRGB(let version): hslToRGB(v, version)
         }
     }
 
@@ -218,21 +225,27 @@ public struct GradingSpaceConversion: Hashable, Sendable {
         hexconeRGB(hue: hsv.0, chroma: hsv.1 * S.magnitude(hsv.2), maximum: hsv.2)
     }
 
-    private static func hslDenominator<S: GradingScalar>(_ lightness: S) -> S {
-        S.magnitude(S(1) - S.magnitude(S(2) * lightness - S(1)))
+    private static func hslDenominator<S: GradingScalar>(_ lightness: S, _ version: VideoMath) -> S {
+        switch version.revision {
+        case .v1:
+            S.magnitude(S(1) - S.magnitude(S(2) * lightness - S(1)))
+        case .v2:
+            // Expand the inner absolute value first so a small 2L never gets subtracted from one.
+            S(2) * S.magnitude(S.below(lightness, S(0.5), { lightness }, { S(1) - lightness }))
+        }
     }
 
-    private static func rgbToHSL<S: GradingScalar>(_ rgb: (S, S, S)) -> (S, S, S) {
+    private static func rgbToHSL<S: GradingScalar>(_ rgb: (S, S, S), _ version: VideoMath) -> (S, S, S) {
         let high = S.maximum(S.maximum(rgb.0, rgb.1), rgb.2)
         let low = S.minimum(S.minimum(rgb.0, rgb.1), rgb.2)
         let chroma = high - low
         let lightness = (high + low) / S(2)
         return (hexconeHue(rgb, maximum: high, chroma: chroma),
-                saturation(chroma: chroma, denominator: hslDenominator(lightness)), lightness)
+                saturation(chroma: chroma, denominator: hslDenominator(lightness, version)), lightness)
     }
 
-    private static func hslToRGB<S: GradingScalar>(_ hsl: (S, S, S)) -> (S, S, S) {
-        let chroma = hsl.1 * hslDenominator(hsl.2)
+    private static func hslToRGB<S: GradingScalar>(_ hsl: (S, S, S), _ version: VideoMath) -> (S, S, S) {
+        let chroma = hsl.1 * hslDenominator(hsl.2, version)
         return hexconeRGB(hue: hsl.0, chroma: chroma, maximum: hsl.2 + chroma / S(2))
     }
 }

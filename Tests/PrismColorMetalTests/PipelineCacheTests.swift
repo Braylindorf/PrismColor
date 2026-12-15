@@ -39,19 +39,22 @@ private func fill(_ pipeline: any MTLComputePipelineState, device: any MTLDevice
     return Array(UnsafeBufferPointer(start: output.contents().assumingMemoryBound(to: Float.self), count: 16))
 }
 
-/// Polls `prepare` until the entry is no longer compiling, giving up after 60 seconds.
-private func settle(_ cache: PipelineCache, _ request: PipelineRequest) async throws -> PipelineStatus {
-    let deadline = ContinuousClock.now + .seconds(60)
-    while ContinuousClock.now < deadline {
+/// A sleeping poll can resume after the deadline even when the compiler has already finished.
+private func settle(
+    _ cache: PipelineCache, _ request: PipelineRequest, deadline: ContinuousClock.Instant = .now + .seconds(60),
+    interval: Duration = .milliseconds(1), observe: (PipelineStatus, Duration) -> Void = { _, _ in }
+) async throws -> PipelineStatus {
+    while true {
+        let before = ContinuousClock.now
         let status = cache.prepare(request)
-        if case .compiling = status {
-            try await Task.sleep(for: .milliseconds(1))
-            continue
+        observe(status, ContinuousClock.now - before)
+        guard case .compiling = status else { return status }
+        guard ContinuousClock.now < deadline else {
+            Issue.record("The compile was still pending at the deadline.")
+            return status
         }
-        return status
+        try await Task.sleep(for: interval)
     }
-    Issue.record("The compile did not finish within 60 seconds.")
-    return cache.status(request)
 }
 
 @Test func missThenHitReturnsTheSamePipeline() async throws {
@@ -64,6 +67,9 @@ private func settle(_ cache: PipelineCache, _ request: PipelineRequest) async th
     let second = try await cache.pipeline(request)
     #expect(first === second)
     #expect(cache.prepare(request).pipeline === first)
+    // Simulate a poll resuming late with a completed result in the cache.
+    let late = try await settle(cache, request, deadline: .now)
+    #expect(late.pipeline === first)
     #expect(cache.compileCount == 1 && cache.count == 1)
     #expect(try fill(first, device: device) == Array(repeating: 0.25, count: 16))
 
@@ -190,20 +196,11 @@ private func synchronousCompile(_ source: String, device: any MTLDevice) throws 
     let request = try PipelineRequest(source: constantKernel(2), function: "fill", device: device)
     var calls = [Duration]()
     var sawCompiling = false
-    var ready: (any MTLComputePipelineState)?
-    let deadline = ContinuousClock.now + .seconds(60)
-    while ready == nil, ContinuousClock.now < deadline {
-        let before = ContinuousClock.now
-        let status = cache.prepare(request)
-        calls.append(ContinuousClock.now - before)
-        switch status {
-        case .compiling: sawCompiling = true
-        case .ready(let pipeline): ready = pipeline
-        case .notStarted, .failed: Issue.record("Unexpected status \(status).")
-        }
-        if ready == nil { try await Task.sleep(for: .microseconds(200)) }
+    let result = try await settle(cache, request, interval: .microseconds(200)) { status, elapsed in
+        calls.append(elapsed)
+        if case .compiling = status { sawCompiling = true }
     }
-    let pipeline = try #require(ready)
+    let pipeline = try #require(result.pipeline)
     #expect(sawCompiling)
     #expect(try fill(pipeline, device: device) == Array(repeating: 2, count: 16))
     // The first call starts the compile; every call only takes the lock and hashes nothing. Measured on an
@@ -229,6 +226,9 @@ private func synchronousCompile(_ source: String, device: any MTLDevice) throws 
         return
     }
     #expect(failure.phase == .library && failure.diagnostic.contains("undefinedName"))
+    let late = try await settle(cache, broken, deadline: .now)
+    guard case .failed(let cached) = late else { Issue.record("Missing cached failure."); return }
+    #expect(cached == failure)
     await #expect(throws: failure) { try await cache.pipeline(broken) }
     // A failure stays cached: asking again starts no compile.
     _ = cache.prepare(broken)

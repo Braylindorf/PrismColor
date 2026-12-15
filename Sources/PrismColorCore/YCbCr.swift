@@ -83,6 +83,11 @@ public struct VideoRangeTransform: Sendable {
     fileprivate var decodeScale: SIMD3<Double> { SIMD3(repeating: codesPerReadUnit) / excursion }
     fileprivate var decodeOffset: SIMD3<Double> { -pedestal / excursion }
 
+    /// Full-range RGB shares the luma scale across all lanes and has no chroma pedestal.
+    func unpackRGBStage() -> TransformStage {
+        videoMatrixStage(simd_double3x3(diagonal: SIMD3(repeating: decodeScale.x)))
+    }
+
     /// Decode range and packing with one affine stage.
     public func decodeStage() -> TransformStage {
         videoMatrixStage(simd_double3x3(diagonal: decodeScale), offset: decodeOffset)

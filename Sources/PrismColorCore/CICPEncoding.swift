@@ -8,11 +8,12 @@ extension VideoSignalDescription {
     /// The encoding of the straight R′G′B′ that the source fetch and `VideoSourceDescriptor.signalStages()`
     /// deliver for this description, or nil when the engine does not model one of its code points.
     ///
-    /// - Primaries (H.273 Table 2): 1 BT.709, 5 BT.601 625-line, 6 BT.601 525-line, 9 BT.2020, 11 SMPTE RP 431-2
-    ///   (P3 with the DCI white `Chromaticity.dciWhite`) and 12 SMPTE EG 432-1 (P3-D65). Bradford adaptation.
+    /// - Primaries (H.273 Table 2): 1 BT.709, 5 BT.601 625-line, 6 BT.601 525-line and 7 SMPTE 240M
+    ///   (same chromaticities), 9 BT.2020, 11 SMPTE RP 431-2 (P3 with the DCI white `Chromaticity.dciWhite`)
+    ///   and 12 SMPTE EG 432-1 (P3-D65). Bradford adaptation.
     /// - Transfer (H.273 Table 3): 1, 6 and 14 are the BT.709 OETF (`.bt709`), which H.273 calls functionally
-    ///   the same; 15 is the 12-bit BT.2020 form (`.bt2020TwelveBit`); 8 is linear (`.gamma(1)`); all four
-    ///   carry relative scene light, as H.273 defines them as opto-electronic characteristics of the source.
+    ///   the same. 15 is the 12-bit BT.2020 form (`.bt2020TwelveBit`) and 8 is linear (`.gamma(1)`).
+    ///   These transfer codes carry relative scene light.
     ///   13 is IEC 61966-2-1 (`.sRGB`) on relative display light. 16 is PQ (`.pq`) on absolute display light
     ///   with reference white 100 cd/m², the catalog's unsuffixed PQ convention. 18 is HLG (`.hlg`) on relative
     ///   scene light; its OOTF is the display's. 2 (unspecified) with a finite, positive `gammaLevel` is that

@@ -142,25 +142,32 @@ public enum VideoColorBridge {
     public static func formatDescriptionExtensions(
         for metadata: VideoColorMetadata, codecType: CMVideoCodecType
     ) throws(VideoMetadataError) -> [CFString: Any] {
+        try formatDescriptionExtensions(for: metadata, codecType: codecType, additionalExtensions: [:])
+    }
+
+    private static func formatDescriptionExtensions(
+        for metadata: VideoColorMetadata, codecType: CMVideoCodecType, additionalExtensions: [CFString: Any]
+    ) throws(VideoMetadataError) -> [CFString: Any] {
         if let formatRange = try declaredRange(pixelFormat: codecType), formatRange != metadata.signal.range {
             throw .rangeMismatch(pixelFormat: codecType, formatRange: formatRange, requested: metadata.signal.range)
         }
-        var extensions: [CFString: Any] = [:]
+        var extensions = additionalExtensions
         for (key, value) in try entries(metadata, isRGB: isRGB(pixelFormat: codecType)) {
-            if let value { extensions[key] = value }
+            // Absence carries meaning, including an implicit identity matrix on RGB.
+            extensions[key] = value
         }
         extensions[kCMFormatDescriptionExtension_FullRangeVideo] = metadata.signal.range == .full
         return extensions
     }
 
-    /// A video format description carrying `metadata`. The metadata's extensions replace any of the same key in
-    /// `additionalExtensions`.
+    /// A video format description carrying `metadata`. Replaces the managed color and range keys in
+    /// `additionalExtensions`, removing absent fields and preserving unrelated extensions.
     public static func makeFormatDescription(
         codecType: CMVideoCodecType, width: Int32, height: Int32, metadata: VideoColorMetadata,
         additionalExtensions: [CFString: Any] = [:]
     ) throws(VideoMetadataError) -> CMVideoFormatDescription {
-        let extensions = additionalExtensions.merging(
-            try formatDescriptionExtensions(for: metadata, codecType: codecType)) { $1 }
+        let extensions = try formatDescriptionExtensions(
+            for: metadata, codecType: codecType, additionalExtensions: additionalExtensions)
         var description: CMVideoFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault, codecType: codecType, width: width, height: height,
@@ -383,6 +390,7 @@ public enum VideoColorBridge {
             (kCVImageBufferColorPrimariesKey, try attachmentValue(for: signal.primaries) as CFString?),
             (kCVImageBufferTransferFunctionKey, transfer as CFString?),
             (kCVImageBufferLogTransferFunctionKey, nil),
+            (kCMFormatDescriptionExtension_LogTransferFunction, nil),
             (kCVImageBufferGammaLevelKey, gamma as CFNumber?),
             (kCVImageBufferYCbCrMatrixKey, matrix as CFString?),
             (kCVImageBufferChromaLocationTopFieldKey, chroma),

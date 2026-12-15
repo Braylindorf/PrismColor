@@ -16,27 +16,52 @@ public struct MetalStageEmitter: Sendable {
     public private(set) var table = [SIMD4<UInt16>]()
     public private(set) var coefficients = [Float]()
 
-    public init() {}
+    private let math: VideoMath
 
-    /// Metal statements for one stage. Throws when the stage exceeds Metal's four lanes or a buffer limit.
+    public init() { self.init(math: .v1) }
+
+    /// In v2 a sampled curve leaves a NaN input lane unchanged. Compile with safe math.
+    init(math: VideoMath) { self.math = math }
+
+    static func hlgParameters(peak: Double, gamma: Double, inverse: Bool) throws -> (Float, Float) {
+        let luminance = Float(peak)
+        let exponent = Float(inverse ? 1 / gamma - 1 : gamma - 1)
+        guard luminance.isFinite, luminance > 0, gamma.isFinite, gamma > 0, exponent.isFinite else {
+            throw ColorError("HLG display requires a positive Float peak, positive gamma and finite Float exponent.")
+        }
+        return (luminance, exponent)
+    }
+
+    /// Metal statements for one stage. Throws for invalid sampled curves, unsupported HLG
+    /// parameters or exceeded lane or buffer limits.
     public mutating func emit(_ stage: TransformStage) throws -> String {
         // CPU representation expands UInt16 generic tables to Float. Limit the combined buffer
         // before appending each stage so multiple individually valid tables remain bounded.
         let maximumCoefficients = Self.maximumCoefficients
+        switch stage {
+        case .sampled(let c, _), .inverseCurve(let c, _), .parametric(let c, _, _),
+             .transfer(let c, _, _), .clampUnit(let c):
+            guard (0..<4).contains(c) else { throw ColorError("Metal channel outside four lanes.") }
+        default: break
+        }
         var code = ""
         switch stage {
         case .channels(let indices):
-            guard indices.count <= 4, indices.allSatisfy({ $0 < 4 }) else {
+            guard (1...4).contains(indices.count), indices.allSatisfy({ (0..<4).contains($0) }) else {
                 throw ColorError("Metal channel map exceeds four lanes.")
             }
             let lanes = indices.map { "v[" + String($0) + "]" } + Array(repeating: "0.f", count: 4 - indices.count)
             code += "v = float4(" + lanes.joined(separator: ",") + ");\n"
         case .sampled(let c, let samples):
+            guard TransformPlan.sampledCurveLengths.contains(samples.count), samples.allSatisfy(\.isFinite) else {
+                throw ColorError("Invalid sampled curve.")
+            }
             guard samples.count <= maximumCoefficients - coefficients.count else {
                 throw ColorError("Curve buffer too large.")
             }
             let offset = coefficients.count
             let n = samples.count
+            if math == .v2 { code += "if (!isnan(v[\(c)])) " }
             code += """
                 { float f = saturate(v[\(c)]) * \(n-1).0f;
                   uint i = min(uint(f), \(n-2)u);
@@ -67,6 +92,7 @@ public struct MetalStageEmitter: Sendable {
         case .transfer(let c, let f, let encoding):
             code += "v[\(c)] = " + f.metalExpression(input: "v[\(c)]", encoding: encoding) + ";\n"
         case .hlgDisplay(let peak, let gamma, let inverse):
+            _ = try Self.hlgParameters(peak: peak, gamma: gamma, inverse: inverse)
             code +=
                 "v.xyz *= " + HLGDisplay.metalFactor(rgb: "v.xyz", peak: peak, gamma: gamma, inverse: inverse)
                 + ";\n"
@@ -101,6 +127,9 @@ public struct MetalStageEmitter: Sendable {
                     }
                 } else { code += "x = \(expr);" }
             case .sampled(let values):
+                guard TransformPlan.sampledCurveLengths.contains(values.count) else {
+                    throw ColorError("Invalid inverse curve length.")
+                }
                 guard values.count <= maximumCoefficients - coefficients.count else { throw ColorError("Inverse table too large.") }
                 let base = coefficients.count
                 let sign: Float = values[0] <= values[values.count-1] ? 1 : -1

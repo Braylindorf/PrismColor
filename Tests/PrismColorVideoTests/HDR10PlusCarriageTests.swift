@@ -77,6 +77,7 @@ import Testing
         let queue = try #require(device.makeCommandQueue())
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: pixelFormat, width: 3, height: 2,
                                                                    mipmapped: false)
+        descriptor.usage = [.shaderRead, .pixelFormatView]
         descriptor.storageMode = .shared
         let source = try #require(device.makeTexture(descriptor: descriptor))
         let fullRegion = MTLRegionMake2D(0, 0, 3, 2)
@@ -107,6 +108,25 @@ import Testing
                                                          targetedDisplayMaximumLuminance: 500)
         #expect(actual == expected)
         #expect(actual.t35Payload() == expected.t35Payload())
+
+        func view(_ channels: MTLTextureSwizzleChannels) throws -> any MTLTexture {
+            try #require(texture.makeTextureView(pixelFormat: pixelFormat, textureType: .type2D,
+                                                 levels: 0..<1, slices: 0..<1, swizzle: channels))
+        }
+        for mapping in [MTLTextureSwizzleChannels(red: .blue, green: .green, blue: .red, alpha: .alpha),
+                        .init(red: .zero, green: .green, blue: .blue, alpha: .alpha)] {
+            let swapped = try view(mapping)
+            await #expect(throws: ColorError.self) {
+                try await HDR10PlusGeneration.frame(texture: swapped, activeRegion: MTLRegionMake2D(1, 0, 2, 2),
+                                                     commandQueue: queue, input: input,
+                                                     targetedDisplayMaximumLuminance: 500)
+            }
+        }
+        let opaque = try view(.init(red: .red, green: .green, blue: .blue, alpha: .one))
+        let unchanged = try await HDR10PlusGeneration.frame(texture: opaque, activeRegion: MTLRegionMake2D(1, 0, 2, 2),
+                                                            commandQueue: queue, input: input,
+                                                            targetedDisplayMaximumLuminance: 500)
+        #expect(unchanged == expected)
     }
 
     @Test func privateMetalTextureMatchesCPUInBothInputEncodings() async throws {

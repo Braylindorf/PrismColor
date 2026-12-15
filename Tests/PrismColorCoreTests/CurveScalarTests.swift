@@ -32,6 +32,13 @@ import Testing
 @Test func videoBehaviorVersionDefaultsToFirst() {
     #expect(VideoBehaviorVersion.allCases == [.v1])
     #expect(VideoBehaviorVersion.v1.rawValue == 1)
+    func originalClient(_ value: VideoBehaviorVersion) -> Int {
+        switch value { case .v1: 1 }
+    }
+    #expect(originalClient(.v1) == 1)
+    #expect(VideoMath(rawValue: 1) == .v1)
+    #expect(VideoMath(rawValue: 2) == .v2)
+    #expect(VideoMath(rawValue: 3) == nil)
 }
 
 @Test func signalDescriptionKeepsUnknownCodePoints() {

@@ -63,8 +63,9 @@ Tests mirror the modules (`Tests/PrismColor*Tests`), and `PrismColorRegressionTe
    catalog identifiers are metadata.
 4. **Numbers are a contract.** ICC profile conversions and video operations preserve their numerical
    results for a given set of inputs and options. A deliberate change adds a selectable behavior
-   version and fixtures for both versions. Existing behavior stays selectable. Video versions are
-   opt-in beyond `.v1`. Generated profile bytes are frozen by digest tests.
+   version and fixtures for both versions. Existing behavior stays selectable. Use [VideoMath](video.md#behavior-version)
+   for opt-in changes. Keep released enum cases and function signatures source-compatible.
+   Check a minor release with `swift package diagnose-api-breaking-changes <previous-tag>` and the client tests. Generated profile bytes are frozen by digest tests.
 5. **Default to black point mode `.off`**, with both ColorSync flags false. `.colorSyncOption` enables both
    flags for ColorSync compatibility. `.neutralXYZScale` maps black in XYZ with both flags off.
 6. **One owner per adjustment.** When a conversion mixes our analytic math with an ICC leg, exactly one side
