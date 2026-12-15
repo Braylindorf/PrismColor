@@ -12,7 +12,7 @@ import simd
             let planes = try [VideoSourcePlane(width: 1, height: 1, components: 1, uInt16: [0]),
                               VideoSourcePlane(width: 1, height: 1, components: 2, uInt16: [32768, 32768])]
             let legacy = try VideoSourceFetch(descriptor: descriptor, planes: planes).fetchRGB()
-            let corrected = try VideoSourceFetch(descriptor: descriptor, planes: planes, behavior: .v2).fetchRGB()
+            let corrected = try VideoMath.v2.sourceFetch(descriptor: descriptor, planes: planes).fetchRGB()
             #expect(legacy == corrected)
             #expect(abs(corrected[0] - SIMD4(0, 0, 0, 1)).max() < 1e-6)
         }

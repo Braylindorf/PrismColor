@@ -17,7 +17,7 @@ public enum Rec709DisplayPolicy: Sendable {
         policy: Self = .bt1886, to display: CGColorSpace? = nil, behavior: VideoBehaviorVersion = .v1
     ) throws -> TransformPlan {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let stages = switch policy {
             case .bt1886: Rec709V1.bt1886Stages
             case .applePlayback: (0..<3).map { TransformStage.sampled(channel: $0, samples: Rec709V1.appleCurve) }
@@ -42,7 +42,7 @@ public enum Rec709ExportTagging: Sendable {
         range: VideoSignalRange = .narrow, chromaLocation: ChromaLocation? = nil, behavior: VideoBehaviorVersion = .v1
     ) throws -> (signal: VideoSignalDescription, pixelPlan: TransformPlan?) {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let signal = VideoSignalDescription(
                 primaries: .bt709, transfer: self == .explicitGamma ? .unspecified : .bt709, matrix: .bt709,
                 range: range, chromaLocation: chromaLocation, gammaLevel: self == .explicitGamma ? Rec709V1.gamma : nil)

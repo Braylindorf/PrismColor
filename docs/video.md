@@ -6,17 +6,35 @@ use the analytic path in `PrismColorCore`. ICC assets enter through [SceneBridge
 
 ## Behavior version
 
-`VideoBehaviorVersion` covers log curves, signal math, rendering, LUTs and scopes. Numeric APIs take
-`behavior: .v1` by default, use the version their value stores, or use a fixed `.v1` definition.
-A deliberate numerical change adds an opt-in case and fixtures for both behaviors while preserving
-the output of existing cases.
+Existing entry points use `VideoBehaviorVersion.v1`. Its cases stay fixed so a client that
+switches exhaustively over the enum can still compile. The original `UberKernel` function
+references also keep their argument lists.
 
-Opt into `.v2` for full-range MSB-packed RGB, HSL precision near black, narrow CLF domains and
-NaN propagation in Metal sampled curves.
-Pass the same version to `VideoSourceFetch`, `FusedVideoKernel`, the source-aware `UberKernel.supports`
-and `UberKernel.encode`. The kernels use this version for source decoding and sampled curves.
-Build the color plan with the same version separately, including each qualifier and its inner stages. `ColorPipeline` rejects mismatched
-versions for grading, keying, spill suppression and broadcast legalization.
+For new projects, `VideoMath.v2` corrects full-range MSB-packed RGB, HSL saturation near black,
+narrow CLF domains and NaN propagation in sampled Metal curves. `VideoMath.v1` uses the released
+math. Keep one selection per project. Save its `rawValue` and handle an unknown value explicitly
+when restoring it with `VideoMath(rawValue:)`. Use v1 for projects with no stored selection.
+
+For example, given a CLF process list, a source descriptor and matching planes, use the same
+selection for CPU source decoding, plan construction and both Metal paths.
+
+```swift
+let math = VideoMath.v2
+let fetch = try math.sourceFetch(descriptor: descriptor, planes: planes)
+let plan = try math.transformPlan(for: list)
+let fused = try math.fusedKernel(descriptor: descriptor, plan: plan, alpha: .straight)
+if math.supportsUber(descriptor, plan: plan) {
+    let fallback = try math.encodeUber(source: descriptor, plan: plan)
+    // Pass fallback to the loaded uber kernel's makeBindings(_:).
+}
+```
+
+Use `math.signalStages(for:)` for separate signal decoding, `math.gradingConversion(.hsl)` for
+direct conversion and `math.qualifier(space: .hsl, …)` for a matte. These choices are baked
+into the stages. Selecting v2 on a kernel alone cannot change a plan built with v1. A fetch,
+conversion or qualifier reports the selection through `math`. Its original `behavior` property
+identifies the base operations shared by both selections. `ColorPipeline` still checks the base
+behavior of its grading, keying, spill suppression and broadcast legalization stages.
 
 `VideoContractAuditTests` (`PrismColorCatalogTests`) compares explicit `behavior: .v1` calls with their
 defaults in Core, Apple and Catalog, checks stored versions and the set of cases, and freezes transfer,
@@ -376,7 +394,7 @@ constant PrismVideoSource& source, uint2 position)`.
 
 Fused and uber kernels bind `plane0` and `plane1` at textures 0 and 1, a writable `output` at texture 3,
 `curves` at buffer 0 and `PrismVideoUniforms` at buffer 1. The fused kernel binds the plan's table at
-texture 2. The uber dispatch leaves slot 2 empty and binds its 8-byte parameters at buffer 2. One thread per
+texture 2. The uber dispatch leaves slot 2 empty and binds its 12-byte parameters at buffer 2. One thread per
 luma texel fetches the sample, runs its signal stages, applies `prismAlphaIn` (`VideoSourceKernel.alphaSource`),
 runs the color plan, applies `prismAlphaOut` (or, for a matte mode, combines the plan's lane 3 with the source
 alpha) and writes the first three plan lanes and alpha. The signal stages
@@ -424,17 +442,22 @@ the `.sourceAlpha` kernel's, and emissive color within the plan's budget.
 `PipelineCache.prepare(_:)` reports `.compiling` for the fused kernel. `UberKernel.load(device:)` compiles it
 once per device with `VideoUniforms.compileOptions()` and shares that pipeline across loads.
 
-`UberKernel.encode(source:plan:alpha:matte:behavior:)` validates the alpha policy and the matte output mode and writes the
+`UberKernel.encode(source:plan:alpha:matte:)` validates the alpha policy and the matte output mode and writes the
 descriptor's signal stages, then the color plan, into `VideoUniforms` (32 stages in all, counting the stages
 analytic stages expand into; `source.signalStageCount` marks the split), with the sampled curves' and analytic
-stages' values in `coefficients` in stage order. `supports(_:)` and `supports(_:plan:alpha:matte:behavior:)` say whether a
+stages' values in `coefficients` in stage order. `supports(_:)` and `supports(_:plan:alpha:matte:)` say whether a
 plan fits; plans with lookup tables, inverse ICC curves, Lab or ink stages, an analytic structure outside the
 variant table below, or more than 32 stages require the fused kernel, and `encode` throws a `ColorError` for them
 before any GPU work. `makeBindings(_:)` uploads the coefficients into one `curves` buffer; reuse the bindings for
 frames with the same descriptor, plan, policy, mode and behavior version. `dispatch(_:plane0:plane1:output:to:)` binds the video
-kernel slots, passes the uniforms with `setBytes` at buffer 1 and the uber kernel's own 8-byte parameters (matte
-mode, ACES offset) at buffer 2, and dispatches one thread per luma texel. With a matte mode the kernel writes
+kernel slots, passes the uniforms with `setBytes` at buffer 1 and the uber kernel's own 12-byte parameters (matte
+mode, ACES offset and PQ-to-gamma flag) at buffer 2, and dispatches one thread per luma texel. With a matte mode the kernel writes
 `VideoMatteOutput`'s combine of lane 3 and the source alpha, as `FusedVideoKernel` does.
+
+**PQ to gamma.** When the complete color plan decodes PQ in RGB lane order, applies a matrix,
+then encodes gamma in RGB lane order, the fallback runs these steps directly inside the shared kernel.
+It reads the matrix and each exponent from the same uniforms as the interpreter. Source decoding,
+alpha handling and stage IDs stay unchanged. Any other sequence uses the interpreter.
 
 **Analytic stages.** An analytic stage's Metal statements depend only on its structure; its values travel in
 `curves`. The kernel compiles a fixed table of structures, each as one case of `prismUberAnalytic` made from that

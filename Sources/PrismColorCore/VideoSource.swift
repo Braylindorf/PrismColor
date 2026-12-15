@@ -125,9 +125,14 @@ public struct VideoSourceDescriptor: Hashable, Sendable {
     /// Plan stages from the fetch's normalized reads to straight, encoded R′G′B′: storage packing, range and
     /// the Y′CbCr matrix. Non-constant luminance is one matrix stage; BT.2020 constant luminance is a range
     /// matrix followed by `.constantLuminance(inverse: true)`. Full-range native and float RGB need no stage.
-    /// For MSB-packed RGB, .v2 unpacks all three channels without a chroma offset.
+    /// Use VideoMath.v2.signalStages(for:) to unpack MSB-packed RGB without a chroma offset.
     /// Narrow-range RGB and other matrices throw.
     public func signalStages(behavior: VideoBehaviorVersion = .v1) throws -> [TransformStage] {
+        try signalStages(math: behavior.math)
+    }
+
+    func signalStages(math: VideoMath) throws -> [TransformStage] {
+        let behavior = math.base
         let range = try VideoRangeTransform(range: signal.range, packing: packing, behavior: behavior)
         switch signal.matrix {
         case .identity:
@@ -135,7 +140,7 @@ public struct VideoSourceDescriptor: Hashable, Sendable {
             switch packing {
             case .normalizedFloat, .native: return []
             case .msbPacked:
-                switch behavior {
+                switch math.revision {
                 case .v1: return [range.decodeStage()]
                 case .v2: return [range.unpackRGBStage()]
                 }

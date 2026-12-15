@@ -16,12 +16,12 @@ public struct MetalStageEmitter: Sendable {
     public private(set) var table = [SIMD4<UInt16>]()
     public private(set) var coefficients = [Float]()
 
-    private let behavior: VideoBehaviorVersion
+    private let math: VideoMath
 
-    public init() { self.init(behavior: .v1) }
+    public init() { self.init(math: .v1) }
 
     /// In v2 a sampled curve leaves a NaN input lane unchanged. Compile with safe math.
-    public init(behavior: VideoBehaviorVersion) { self.behavior = behavior }
+    init(math: VideoMath) { self.math = math }
 
     static func hlgParameters(peak: Double, gamma: Double, inverse: Bool) throws -> (Float, Float) {
         let luminance = Float(peak)
@@ -61,7 +61,7 @@ public struct MetalStageEmitter: Sendable {
             }
             let offset = coefficients.count
             let n = samples.count
-            if behavior == .v2 { code += "if (!isnan(v[\(c)])) " }
+            if math == .v2 { code += "if (!isnan(v[\(c)])) " }
             code += """
                 { float f = saturate(v[\(c)]) * \(n-1).0f;
                   uint i = min(uint(f), \(n-2)u);

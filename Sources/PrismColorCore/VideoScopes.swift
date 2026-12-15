@@ -20,7 +20,7 @@ public enum VideoScopes {
             at point: SIMD2<Double>, behavior: VideoBehaviorVersion = .v1
         ) -> SIMD2<Int>? {
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 guard (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
                 return SIMD2(
                     Self.binIndex(point.x, count: width), Self.binIndex(point.y, count: height))
@@ -70,10 +70,10 @@ public enum VideoScopes {
             }
             let bounds: ClosedRange<Double>
             switch (behavior, scale) {
-            case (.v1, .ire), (.v2, .ire):
+            case (.v1, .ire):
                 // Scope viewport margins include narrow-range footroom and headroom.
                 bounds = limits ?? (layout == .yCbCrParade ? -60...110 : -10...110)
-            case (.v1, .pq), (.v2, .pq):
+            case (.v1, .pq):
                 guard layout != .yCbCrParade else {
                     throw ColorError("PQ luminance is undefined for a Y’CbCr parade.")
                 }
@@ -107,10 +107,10 @@ public enum VideoScopes {
             }
             guard VideoScopes.isFinite(encoded) else { return nil }
             switch (behavior, scale) {
-            case (.v1, .ire), (.v2, .ire):
+            case (.v1, .ire):
                 let result = (layout == .luma ? SIMD3(encoded.x, 0, 0) : encoded) * 100
                 return VideoScopes.isFinite(result) ? result : nil
-            case (.v1, .pq), (.v2, .pq):
+            case (.v1, .pq):
                 let rgb = simd_clamp(encoded, .zero, SIMD3(repeating: 1))
                 let pq = TransferFunction.pq
                 let light = SIMD3(pq.decode(rgb.x), pq.decode(rgb.y), pq.decode(rgb.z))
@@ -127,7 +127,7 @@ public enum VideoScopes {
                 return nil
             }
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 let x = (Double(column) + 0.5) / Double(sourceWidth)
                 let y = (limits.upperBound - value) / (limits.upperBound - limits.lowerBound)
                 let local = Raster.binIndex(x, count: laneWidth)
@@ -154,8 +154,8 @@ public enum VideoScopes {
             case .black: mask = .zero
             }
             switch (behavior, level) {
-            case (.v1, .percent75), (.v2, .percent75): return mask * 0.75
-            case (.v1, .percent100), (.v2, .percent100): return mask
+            case (.v1, .percent75): return mask * 0.75
+            case (.v1, .percent100): return mask
             }
         }
     }
@@ -208,7 +208,7 @@ public enum VideoScopes {
         /// Continuous plot coordinate, including finite points outside the viewport.
         public func point(for chroma: SIMD2<Double>) -> SIMD2<Double>? {
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 let point = SIMD2(0.5 + gain * chroma.x, 0.5 - gain * chroma.y)
                 return point.x.isFinite && point.y.isFinite ? point : nil
             }
@@ -221,7 +221,7 @@ public enum VideoScopes {
 
         public func targets(level: BarLevel) -> [Target] {
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 // PrismColor sets each box half-size to 1.5% of the nominal peak-to-peak excursion.
                 let bars: [ColorBar] = [.yellow, .cyan, .green, .magenta, .red, .blue]
                 return bars.map { bar in
@@ -235,7 +235,7 @@ public enum VideoScopes {
         /// the signed chroma plane. Returns a unit direction from neutral toward warm hues.
         public func skinToneDirection() -> SIMD2<Double> {
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 let red = transform.encode(ColorBar.red.rgb(level: .percent100, behavior: behavior))
                 let yellow = transform.encode(ColorBar.yellow.rgb(level: .percent100, behavior: behavior))
                 return simd_normalize(simd_normalize(SIMD2(red.y, red.z)) + simd_normalize(SIMD2(yellow.y, yellow.z)))
@@ -268,7 +268,7 @@ public enum VideoScopes {
             self.encoding = encoding
             self.behavior = behavior
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 // Undo the Bradford adaptation in the encoding's existing matrix.
                 rgbToXYZ = Colorimetry.bradford(from: encoding.tone.white.xyz(), to: Colorimetry.d50).inverse
                     * encoding.toD50
@@ -283,7 +283,7 @@ public enum VideoScopes {
             guard magnitude > 0 else { return nil }
             let xyz = rgbToXYZ * (rgb / magnitude)
             switch behavior {
-            case .v1, .v2:
+            case .v1:
                 let denominator: Double
                 let numerator: SIMD2<Double>
                 switch diagram {
@@ -314,8 +314,8 @@ public enum VideoScopes {
 
         private func project(_ xy: Chromaticity) -> SIMD2<Double>? {
             switch (behavior, diagram) {
-            case (.v1, .xy), (.v2, .xy): return SIMD2(xy.x, xy.y)
-            case (.v1, .uvPrime), (.v2, .uvPrime):
+            case (.v1, .xy): return SIMD2(xy.x, xy.y)
+            case (.v1, .uvPrime):
                 return Self.divide(SIMD2(4 * xy.x, 9 * xy.y), by: -2 * xy.x + 12 * xy.y + 3)
             }
         }
@@ -345,7 +345,7 @@ public enum VideoScopes {
         /// −0.5, +0.5 and +2 stops from gray. Each cut belongs to the brighter band.
         public static func bands(behavior: VideoBehaviorVersion = .v1) -> [Band] {
             switch behavior {
-            case .v1, .v2: return v1Bands
+            case .v1: return v1Bands
             }
         }
 

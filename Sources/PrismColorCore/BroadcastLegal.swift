@@ -45,10 +45,10 @@ public struct BroadcastLegal: Sendable {
     public init(bitDepth: Int, matrix: CICPMatrixCoefficients, behavior: VideoBehaviorVersion = .v1) throws {
         let preferred, permitted: ClosedRange<Int>
         switch (behavior, bitDepth) {
-        case (.v1, 8), (.v2, 8): (preferred, permitted) = (5...246, 1...254)
-        case (.v1, 10), (.v2, 10): (preferred, permitted) = (20...984, 4...1019)
-        case (.v1, 12), (.v2, 12): (preferred, permitted) = (80...3936, 16...4079)
-        case (.v1, _), (.v2, _): throw ColorError("Broadcast legal checks require 8-, 10- or 12-bit video.")
+        case (.v1, 8): (preferred, permitted) = (5...246, 1...254)
+        case (.v1, 10): (preferred, permitted) = (20...984, 4...1019)
+        case (.v1, 12): (preferred, permitted) = (80...3936, 16...4079)
+        case (.v1, _): throw ColorError("Broadcast legal checks require 8-, 10- or 12-bit video.")
         }
         guard matrix == .bt709 || matrix == .bt2020NonConstant else {
             throw ColorError("Broadcast legal checks require a BT.709 or BT.2020 non-constant-luminance matrix.")
@@ -167,7 +167,7 @@ public struct BroadcastLegalizer: Sendable {
 
     private func soften<S: CurveScalar>(_ x: S, lowKnee: S, highKnee: S, lowEdge: S, highEdge: S) -> S {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let lowWidth = lowKnee - lowEdge, highWidth = highEdge - highKnee
             return S.below(x, lowKnee, {
                 lowEdge + lowWidth / (S(1) + (lowKnee - x) / lowWidth)

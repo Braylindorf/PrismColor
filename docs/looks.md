@@ -145,8 +145,8 @@ declared bit-depth scaling; Log, Exponent and ASC CDL parameters use normalized 
 | `Exponent` | `.clfExponent`, every style; a missing channel uses exponent 1 and offset 0; a monCurve with exponent 1 is the identity, and with offset 0 it uses the power leg and the style's mirroring |
 | `ASC_CDL` | `.cdl`: `Fwd` and `FwdNoClamp` forward, `Rev` and `RevNoClamp` the inverse (`CDLParameters(…, inverse: true)`), with the matching clamp |
 
-In `.v1`, a two-sided Range normalizes its input with a single Float32 scale and offset. On narrow
-intervals their rounding errors can be large relative to the entire output. In `.v2`, a nonconstant
+With the default `transformPlan()`, a two-sided Range normalizes its input with a single Float32 scale and offset. On narrow
+intervals their rounding errors can be large relative to the entire output. With `VideoMath.v2.transformPlan(for:)`, a nonconstant
 two-sided Range with a nonzero lower input uses an extra translation matrix before scaling. The scale
 stage accounts for the part of the lower bound lost when rounding the translation to Float32. This
 also applies to `noClamp`. For diagonal matrices with offsets, including per-channel LUT domains,
@@ -197,8 +197,8 @@ C = max − min of the three channels:
   definitions; above 1 they mean a channel lies outside [0, 1]. Saturation is capped at
   `GradingSpace.saturationLimit` (2^40). Zero chroma gives 0, and positive chroma over a zero denominator
   (V = 0, or L = 0 or 1) gives the cap; saturation there does not invert, and near those points a `Float`
-  rounding of the denominator dominates its precision in `.v1`. For HSL, `.v2` evaluates the denominator
-  as 2·|L| below 0.5 and 2·|1 − L| otherwise. Both directions and HSL qualifiers use the same expression
+  rounding of the denominator dominates its precision in `.v1`. For HSL, `VideoMath.v2.gradingConversion(.hsl)` evaluates the denominator
+  as 2·|L| below 0.5 and 2·|1 − L| otherwise. Both directions and `VideoMath.v2.qualifier(space: .hsl, …)` use the same expression
   on CPU and Metal, preserving the saturation of small positive primaries.
 - The inverse accepts any finite hue. With C = S·denominator, each channel is max − C·clamp(min(k, 4 − k), 0, 1),
   where k = (n + H/60) mod 6 and n is 5, 3, 1 for R, G, B. HSV's max is V and HSL's is L + C/2.

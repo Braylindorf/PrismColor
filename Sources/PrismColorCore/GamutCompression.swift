@@ -21,7 +21,7 @@ public struct GamutCompression: Hashable, Sendable {
     /// The ACES 1.3 parameters, in R, G and B order (Specification, Equation 4).
     public static func reference(inverse: Bool = false, behavior: VideoBehaviorVersion = .v1) -> Self {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             Self(validThresholds: SIMD3(0.815, 0.803, 0.880), limits: SIMD3(1.147, 1.264, 1.312),
                  power: 1.2, inverse: inverse, behavior: behavior)
         }
@@ -32,7 +32,7 @@ public struct GamutCompression: Hashable, Sendable {
     static func displayMapping(from source: RGBEncoding, to target: RGBEncoding,
                                behavior: VideoBehaviorVersion) throws -> Self {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let conversion = try EncodingConversion(from: source, to: target)
             let vertices = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map(conversion.convert)
             var limits = SIMD3<Double>.zero
@@ -75,7 +75,7 @@ public struct GamutCompression: Hashable, Sendable {
         self.inverse = inverse
         self.behavior = behavior
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             func scale(threshold: Double, limit: Double) -> Double {
                 // Equation 4, rearranged to avoid subtracting nearly equal powers when l is near 1.
                 let toBoundary = 1 - threshold

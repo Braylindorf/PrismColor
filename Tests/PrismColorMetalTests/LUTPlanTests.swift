@@ -191,7 +191,7 @@ struct LUTPlanTests {
                 <minOutValue>0</minOutValue><maxOutValue>1</maxOutValue>
             </Range>
             """)
-        let plan = try list.transformPlan(behavior: .v2)
+        let plan = try VideoMath.v2.transformPlan(for: list)
         let sample = SIMD4<Float>(100, 99.999, 100.002, 0.5)
         let expected = (SIMD4<Double>(sample) - 100) * 1000
         let cpu = try plan.referenceEvaluate(SIMD4<Double>(sample))
@@ -247,9 +247,9 @@ struct LUTPlanTests {
 
         let shifted = clamped.replacingOccurrences(of: "<minInValue>0", with: "<minInValue>0.5")
         let shiftedLimit = String(repeating: shifted, count: 170) + String(repeating: log, count: 4)
-        #expect(try Self.processList(shiftedLimit).transformPlan(behavior: .v2).stages.count == 1024)
+        #expect(try VideoMath.v2.transformPlan(for: Self.processList(shiftedLimit)).stages.count == 1024)
         #expect(throws: LUTPlanError.tooManyStages(limit: 1024)) {
-            try Self.processList(shiftedLimit + log).transformPlan(behavior: .v2)
+            try VideoMath.v2.transformPlan(for: Self.processList(shiftedLimit + log))
         }
 
         let half = """

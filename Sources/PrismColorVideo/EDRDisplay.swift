@@ -128,7 +128,7 @@ public struct EDRRollOff: Hashable, Sendable {
     /// Applies the roll-off to one component value.
     public func apply<T: BinaryFloatingPoint>(_ x: T) -> T {
         switch behavior {
-        case .v1, .v2: return Self.v1(x, knee: T(knee), ceiling: T(ceiling))
+        case .v1: return Self.v1(x, knee: T(knee), ceiling: T(ceiling))
         }
     }
 

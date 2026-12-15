@@ -22,25 +22,22 @@ public struct VideoRangeTransform: Sendable {
         range: VideoSignalRange, packing: SamplePacking, behavior: VideoBehaviorVersion = .v1
     ) throws {
         let bits: Int
-        switch behavior {
-        case .v1, .v2: break
-        }
-        switch packing {
-        case .native(let depth) where [8, 10, 12, 16].contains(depth):
+        switch (behavior, packing) {
+        case (.v1, .native(let depth)) where [8, 10, 12, 16].contains(depth):
             bits = depth
             codesPerReadUnit = Double((1 << depth) - 1)
-        case .msbPacked(let depth) where depth == 10 || depth == 12:
+        case (.v1, .msbPacked(let depth)) where depth == 10 || depth == 12:
             // CoreVideo CVPixelBuffer.h: x420/x422/x444 and xf20/xf22/xf44.
             // Apple TN2162, v216 4:2:2 Compression Type: also documents 12-bit words.
             bits = depth
             codesPerReadUnit = Double(UInt16.max) / Double(1 << (UInt16.bitWidth - depth))
-        case .normalizedFloat where range == .full:
+        case (.v1, .normalizedFloat) where range == .full:
             pedestal = .zero
             excursion = SIMD3(repeating: 1)
             codesPerReadUnit = 1
             maximumCode = nil
             return
-        default:
+        case (.v1, _):
             throw ColorError("Unsupported bit depth, sample packing or range.")
         }
         let maximum = Double((1 << bits) - 1)
@@ -117,15 +114,15 @@ public struct YCbCr: Sendable {
 
     public init(matrix: CICPMatrixCoefficients, behavior: VideoBehaviorVersion = .v1) throws {
         switch (behavior, matrix) {
-        case (.v1, .bt601_525), (.v1, .bt601_625), (.v2, .bt601_525), (.v2, .bt601_625):
+        case (.v1, .bt601_525), (.v1, .bt601_625):
             // ITU-R BT.601-7 §2.5.1 and Table 1. The 525- and 625-line systems share these weights.
             lumaCoefficients = SIMD3(0.299, 0.587, 0.114)
-        case (.v1, .bt709), (.v2, .bt709):
+        case (.v1, .bt709):
             // ITU-R BT.709-6 item 3.2.
             lumaCoefficients = SIMD3(0.2126, 0.7152, 0.0722)
-        case (.v1, .bt2020NonConstant), (.v2, .bt2020NonConstant):
+        case (.v1, .bt2020NonConstant):
             lumaCoefficients = bt2020Luma
-        case (.v1, _), (.v2, _):
+        case (.v1, _):
             throw ColorError("Unsupported non-constant-luminance matrix code \(matrix.rawValue).")
         }
 
@@ -158,7 +155,7 @@ public struct BT2020ConstantLuminance: Sendable {
 
     public init(behavior: VideoBehaviorVersion = .v1) {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             // ITU-R BT.2020-2 Table 4: smooth solution to its two OETF equations.
             alpha = 1.09929682680944
             beta = 0.018053968510807
@@ -257,17 +254,17 @@ public struct ICtCp: Sendable {
     public init(transfer: CICPTransferCharacteristics, behavior: VideoBehaviorVersion = .v1) throws {
         let chromaT, chromaP: SIMD3<Double>
         switch (behavior, transfer) {
-        case (.v1, .pq), (.v2, .pq):
+        case (.v1, .pq):
             // ITU-R BT.2100-3 Tables 4 and 7, PQ inverse EOTF and color differences.
             function = .pq
             chromaT = SIMD3(6610, -13613, 7003) / 4096
             chromaP = SIMD3(17933, -17390, -543) / 4096
-        case (.v1, .hlg), (.v2, .hlg):
+        case (.v1, .hlg):
             // ITU-R BT.2100-3 Tables 5 and 7, HLG OETF and color differences.
             function = .hlg
             chromaT = SIMD3(3625, -7465, 3840) / 4096
             chromaP = SIMD3(9500, -9212, -288) / 4096
-        case (.v1, _), (.v2, _):
+        case (.v1, _):
             throw ColorError("ICtCp requires a PQ or HLG transfer characteristic.")
         }
         // ITU-R BT.2100-3 Table 7, intensity.
@@ -310,12 +307,12 @@ extension ChromaLocation {
         // H.273 v4 (07/2024) §8.7 Table 8 and Figures 10–11 define the frame offsets for 4:2:0.
         let offset: SIMD2<Double>
         switch (behavior, self) {
-        case (.v1, .left), (.v2, .left): offset = SIMD2(0, 0.5)
-        case (.v1, .center), (.v2, .center): offset = SIMD2(0.5, 0.5)
-        case (.v1, .topLeft), (.v2, .topLeft): offset = .zero
-        case (.v1, .top), (.v2, .top): offset = SIMD2(0.5, 0)
-        case (.v1, .bottomLeft), (.v2, .bottomLeft): offset = SIMD2(0, 1)
-        case (.v1, .bottom), (.v2, .bottom): offset = SIMD2(0.5, 1)
+        case (.v1, .left): offset = SIMD2(0, 0.5)
+        case (.v1, .center): offset = SIMD2(0.5, 0.5)
+        case (.v1, .topLeft): offset = .zero
+        case (.v1, .top): offset = SIMD2(0.5, 0)
+        case (.v1, .bottomLeft): offset = SIMD2(0, 1)
+        case (.v1, .bottom): offset = SIMD2(0.5, 1)
         }
         // H.266 v3 (09/2023) §6.2 Figure 2 places 4:2:2 chroma on each luma row.
         // Project an explicit location tag horizontally. For nominal co-sited 4:2:2 use .left.

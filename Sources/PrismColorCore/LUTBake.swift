@@ -130,7 +130,7 @@ public struct BakedLUT: Hashable, Sendable {
         guard Self.gridSizes.contains(gridSize) else { throw .invalidGridSize(gridSize) }
         guard plan.inputs == 3, plan.outputs == 3 else { throw .planWidth(inputs: plan.inputs, outputs: plan.outputs) }
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let (shaper, nodes) = try Self.axis(input, gridSize: gridSize)
             do {
                 _ = try plan.referenceEvaluate(SIMD4(nodes[0], nodes[0], nodes[0], 1))

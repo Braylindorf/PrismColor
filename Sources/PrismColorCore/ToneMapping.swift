@@ -36,7 +36,7 @@ public struct BT2390ToneMap: Hashable, Sendable {
         else { throw ColorError("Invalid BT.2390 EETF luminances.", reason: .unsupportedConversion) }
         let pq = TransferFunction.pq
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             // BT.2408-9 Annex 5, Step 1 normalization and the minLum and maxLum definitions, then Step 2.
             sourceBlackSignal = pq.encode(sourceBlack)
             signalRange = pq.encode(sourcePeak) - sourceBlackSignal
@@ -169,14 +169,14 @@ public enum BT2408 {
     /// display: §2.1 and Table 1 (203 cd/m², 58 %PQ, 75 %HLG).
     public static func graphicsWhite(behavior: VideoBehaviorVersion = .v1) -> Double {
         switch behavior {
-        case .v1, .v2: 203
+        case .v1: 203
         }
     }
 
     /// The nominal HLG signal of Graphics White, Table 1 (75 %HLG).
     public static func graphicsWhiteHLGSignal(behavior: VideoBehaviorVersion = .v1) -> Double {
         switch behavior {
-        case .v1, .v2: 0.75
+        case .v1: 0.75
         }
     }
 
@@ -267,7 +267,7 @@ public struct PrismFilmic: Hashable, Sendable {
         self.outset = outset
         self.behavior = behavior
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let range = peakExposure - blackExposure
             blackLog2 = log2(0.18) + blackExposure
             inverseRange = 1 / range
@@ -303,7 +303,7 @@ public struct PrismFilmic: Hashable, Sendable {
     /// zero-black EOTF (exponent 2.4) on a 100 cd/m² display.
     public static func sdr(behavior: VideoBehaviorVersion = .v1) -> PrismFilmic {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             // ITU-R BT.709-6 Table 1 item 1.2: V = 1.099 L^0.45 − 0.099. BT.1886: L = V^2.4.
             let encoded = 1.099 * pow(0.18, 0.45) - 0.099
             let slope = 2.4 * 0.45 * 1.099 * pow(0.18, 0.45) / encoded
@@ -323,7 +323,7 @@ public struct PrismFilmic: Hashable, Sendable {
             throw ColorError("The Prism Filmic HDR preset needs a peak from 400 through 10 000 cd/m².")
         }
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let contrast = 1.2
             let white = -log2(0.18)
             return try PrismFilmic(

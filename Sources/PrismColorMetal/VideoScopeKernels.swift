@@ -52,12 +52,12 @@ public struct VideoScopeKernels: Sendable {
             }
             let mode: Mode
             switch (behavior, layout, scale) {
-            case (.v1, .luma, .ire), (.v2, .luma, .ire): mode = .lumaIRE
-            case (.v1, .rgbParade, .ire), (.v2, .rgbParade, .ire): mode = .rgbIRE
-            case (.v1, .yCbCrParade, .ire), (.v2, .yCbCrParade, .ire): mode = .yCbCrIRE
-            case (.v1, .luma, .pq), (.v2, .luma, .pq): mode = .lumaPQ
-            case (.v1, .rgbParade, .pq), (.v2, .rgbParade, .pq): mode = .rgbPQ
-            case (.v1, .yCbCrParade, .pq), (.v2, .yCbCrParade, .pq): throw ColorError("PQ luminance is undefined for a Y′CbCr parade.")
+            case (.v1, .luma, .ire): mode = .lumaIRE
+            case (.v1, .rgbParade, .ire): mode = .rgbIRE
+            case (.v1, .yCbCrParade, .ire): mode = .yCbCrIRE
+            case (.v1, .luma, .pq): mode = .lumaPQ
+            case (.v1, .rgbParade, .pq): mode = .rgbPQ
+            case (.v1, .yCbCrParade, .pq): throw ColorError("PQ luminance is undefined for a Y′CbCr parade.")
             }
             let ycc = try YCbCr(matrix: matrix, behavior: behavior)
             var histogram = Histogram(raster: raster, mode: mode, input: input)
@@ -81,7 +81,7 @@ public struct VideoScopeKernels: Sendable {
             guard floatGain.isFinite, floatGain > 0 else { throw ColorError("Vectorscope gain must fit in Float.") }
             let mode: Mode
             switch behavior {
-            case .v1, .v2: mode = .vectorscope
+            case .v1: mode = .vectorscope
             }
             var histogram = Histogram(raster: reference.raster, mode: mode, input: input)
             histogram.uniforms.parameters.w = floatGain
@@ -99,8 +99,8 @@ public struct VideoScopeKernels: Sendable {
             let chart = VideoScopes.ChromaticityChart(raster: raster, diagram: diagram, encoding: encoding, behavior: behavior)
             let mode: Mode
             switch (behavior, diagram) {
-            case (.v1, .xy), (.v2, .xy): mode = .xy
-            case (.v1, .uvPrime), (.v2, .uvPrime): mode = .uvPrime
+            case (.v1, .xy): mode = .xy
+            case (.v1, .uvPrime): mode = .uvPrime
             }
             var histogram = Histogram(raster: raster, mode: mode)
             let rows = chart.rgbToXYZ.transpose
@@ -253,7 +253,7 @@ public struct VideoScopeKernels: Sendable {
         encoder.setTexture(output, index: 1)
         let palette: [SIMD4<Float>]
         switch behavior {
-        case .v1, .v2: palette = output.pixelFormat == .rgba16Float ? Self.halfPaletteV1 : Self.paletteV1
+        case .v1: palette = output.pixelFormat == .rgba16Float ? Self.halfPaletteV1 : Self.paletteV1
         }
         palette.withUnsafeBufferPointer {
             if let address = $0.baseAddress {

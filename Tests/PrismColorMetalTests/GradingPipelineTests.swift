@@ -714,8 +714,12 @@ private let outputFixtures: [(Workflow, ColorPipeline.PresetDisplay, [SIMD3<Doub
         }
         for kind in 0..<8 {
             for stageVersion in VideoBehaviorVersion.allCases {
+                let look = try operation(kind, stageVersion)
+                for stage in look.stages {
+                    #expect(ColorPipeline.behaviorVersions(of: stage).contains(stageVersion), "kind \(kind)")
+                }
                 for pipelineVersion in VideoBehaviorVersion.allCases {
-                    let looks = ColorPipeline.Looks(operations: [try operation(kind, stageVersion)])
+                    let looks = ColorPipeline.Looks(operations: [look])
                     do {
                         _ = try pipeline(.aces, .rec709BT1886, looks: looks, behavior: pipelineVersion)
                         #expect(stageVersion == pipelineVersion, "kind \(kind)")

@@ -38,7 +38,7 @@ public enum LightLevelAnalysis {
         }
 
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let raster = try VideoScopes.Raster(width: histogramBinCount, height: 1)
             let weights = ZoneMasks.rec2020Luminance
             var histogram = [Int](repeating: 0, count: histogramBinCount)

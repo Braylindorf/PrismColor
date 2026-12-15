@@ -17,7 +17,7 @@ import simd
     /// Each call names `behavior: .v1` explicitly, so removing a `behavior:` parameter fails to compile; each type
     /// that stores its version reports it, and each default argument is `.v1`.
     @Test func everyNumericalVideoOperationTakesABehaviorVersion() throws {
-        #expect(VideoBehaviorVersion.allCases == [.v1, .v2], "A new version needs its own audit entries and fixtures.")
+        #expect(VideoBehaviorVersion.allCases == [.v1], "A new version needs its own audit entries and fixtures.")
         let v1 = VideoBehaviorVersion.v1
 
         // Log curves.

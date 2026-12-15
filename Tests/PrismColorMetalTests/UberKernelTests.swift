@@ -8,6 +8,26 @@ import simd
 
 @Suite(.serialized)
 struct UberKernelTests {
+    @Test func originalFunctionReferences() throws {
+        let supports = UberKernel.supports(_:plan:alpha:matte:)
+        let encode = UberKernel.encode(source:plan:alpha:matte:)
+        let inferred = UberKernel.encode
+        let source = try rgbaSource(width: 1)
+        let plan = try TransformPlan(inputs: 3, stages: [.sampled(channel: 1, samples: [0, 1])])
+        #expect(supports(source, plan, .straight, .sourceAlpha))
+        #expect(VideoMath.v2.supportsUber(source, plan: plan))
+        for method in [encode, inferred] {
+            let encoded = try method(source, plan, .straight, .sourceAlpha)
+            #expect(encoded.uniforms.stages[0].row0.x == 0)
+        }
+        let corrected = try VideoMath.v2.encodeUber(source: source, plan: plan)
+        #expect(corrected.uniforms.stages[0].row0.x == 1)
+        var emitter = VideoMath.v2.metalStageEmitter()
+        let statements = try emitter.emit(plan.stages[0])
+        #expect(statements.contains("isnan"))
+        #expect(try VideoMath.v2.metalProgram(plan).statements == statements)
+    }
+
     @Test func uniformIDsAndLimits() throws {
         let rgba = try rgbaSource(width: 1)
         let cl = try ycbcrSource(width: 1, height: 1, chroma: .yuv444, matrix: .bt2020Constant)
@@ -171,10 +191,11 @@ struct UberKernelTests {
             let texture = try gpu.texture(.rgba16Unorm, width: pixels.count, height: 1, data: pixels)
             let words = pixels.flatMap { [$0.x, $0.y, $0.z, $0.w] }
             let plane = try VideoSourcePlane(width: pixels.count, height: 1, components: 4, uInt16: words)
-            for version in [VideoBehaviorVersion.v1, .v2] {
-                let fetch = try VideoSourceFetch(descriptor: source, planes: [plane], behavior: version)
+            for version in [VideoMath.v1, .v2] {
+                let fetch = try version.sourceFetch(descriptor: source, planes: [plane])
+                #expect(fetch.math == version)
                 let frame = try fetch.fetchRGB()
-                let actual = try gpu.compareFused(source: source, plan: plan, plane0: texture, behavior: version)
+                let actual = try gpu.compareFused(source: source, plan: plan, plane0: texture, math: version)
                 for (i, pixel) in pixels.enumerated() {
                     let offset = version == .v1 ? 32768.0 / Double(peak) : 0
                     let expected = SIMD4(Double(pixel.x) / Double(peak), Double(pixel.y) / Double(peak) - offset,
@@ -194,11 +215,12 @@ struct UberKernelTests {
         let pixels: [SIMD4<Float>] = [[1, 0, 0, 1], [1e-4, 0, 0, 1], [1e-6, 0, 0, 1], [1e-8, 0, 0, 1]]
         let texture = try gpu.texture(.rgba32Float, width: pixels.count, height: 1, data: pixels)
         let source = try rgbaSource(width: pixels.count)
-        for version in [VideoBehaviorVersion.v1, .v2] {
-            let q = try Qualifier(space: .hsl, saturation: .init(center: 1, width: 0.02), behavior: version)
+        for version in [VideoMath.v1, .v2] {
+            let q = try version.qualifier(space: .hsl, saturation: .init(center: 1, width: 0.02))
+            #expect(q.math == version)
             let grade = try QualifiedGrade(qualifier: q, stages: [], exportsMatte: true)
             let plan = try TransformPlan(inputs: 3, stages: [.qualifiedGrade(grade)])
-            let actual = try gpu.compareFused(source: source, plan: plan, matte: .replace, plane0: texture, behavior: version)
+            let actual = try gpu.compareFused(source: source, plan: plan, matte: .replace, plane0: texture, math: version)
             for (i, pixel) in pixels.enumerated() {
                 let expected: Float = version == .v1 && i >= 2 ? 0 : 1
                 #expect(q.matte([Double(pixel.x), 0, 0]) == 1)
@@ -206,8 +228,8 @@ struct UberKernelTests {
                 #expect(actual.fused[i].w == expected && actual.uber[i].w == expected)
             }
         }
-        let forward = GradingSpaceConversion(.hsl, behavior: .v2)
-        let inverse = GradingSpaceConversion(.hsl, inverse: true, behavior: .v2)
+        let forward = VideoMath.v2.gradingConversion(.hsl)
+        let inverse = VideoMath.v2.gradingConversion(.hsl, inverse: true)
         for x: Float in [0, 1e-8, 1e-6, 1, 1.5] {
             let red: SIMD3<Float> = [x, 0, 0]
             #expect(inverse.evaluateFloat(forward.evaluateFloat(red)) == red)
@@ -232,8 +254,8 @@ struct UberKernelTests {
             let model = try CLFProcessList(data: data)
             let legacy = try model.transformPlan()
             #expect(try legacy.referenceEvaluate(SIMD4<Double>(pixels[1])).x == 0.33223918080329895)
-            let plan = try model.transformPlan(behavior: .v2)
-            let actual = try gpu.compareFused(source: source, plan: plan, plane0: texture, behavior: .v2)
+            let plan = try VideoMath.v2.transformPlan(for: model)
+            let actual = try gpu.compareFused(source: source, plan: plan, plane0: texture, math: .v2)
             for (i, x) in samples.enumerated() {
                 let expected = SIMD4(table.apply(SIMD3<Double>(repeating: Double(x))), 0.25)
                 let cpu = try plan.referenceEvaluate(SIMD4<Double>(pixels[i]))
@@ -255,8 +277,8 @@ struct UberKernelTests {
         let plan = try TransformPlan(inputs: 3, stages: (0..<3).map {
             .sampled(channel: $0, samples: [0.25, 0.75])
         })
-        for version in [VideoBehaviorVersion.v1, .v2] {
-            let result = try gpu.compareFused(source: source, plan: plan, plane0: texture, behavior: version)
+        for version in [VideoMath.v1, .v2] {
+            let result = try gpu.compareFused(source: source, plan: plan, plane0: texture, math: version)
             for (i, pixel) in pixels.enumerated() {
                 let reference = try plan.referenceEvaluate(SIMD4<Double>(pixel))
                 for output in [result.fused[i], result.uber[i]] {
@@ -345,10 +367,42 @@ struct UberKernelTests {
         #expect(reflected.uber[3].x == -0.03125)
     }
 
+    @Test func pqToGammaMatchesInterpreter() async throws {
+        let gpu = try await GPU()
+        let source = try rgbaSource(width: 4)
+        let pixels: [SIMD4<Float>] = [[0, 0, 0, 0], [0.1, 0.2, 0.3, 0.5], [0.9, 0.1, 0, 1], [1, 1, 1, 1]]
+        let input = try gpu.texture(.rgba32Float, width: 4, height: 1, data: pixels)
+        var stages = try pqToRec709().0.stages
+        stages[4] = .transfer(channel: 0, function: .gamma(2.2), encoding: true)
+        stages[6] = .transfer(channel: 2, function: .gamma(2.6), encoding: true)
+        let plan = try TransformPlan(inputs: 3, stages: stages)
+        #expect(try UberKernel.encode(source: source, plan: plan).parameters.pqToGamma == 1)
+        // Independent channel decodes commute. Swapping them forces the general interpreter.
+        stages.swapAt(0, 1)
+        let slow = try TransformPlan(inputs: 3, stages: stages)
+        #expect(try UberKernel.encode(source: source, plan: slow).parameters.pqToGamma == 0)
+        for version in [VideoMath.v1, .v2] {
+            let a = try gpu.compareFused(source: source, plan: plan, plane0: input, math: version)
+            let b = try gpu.compareFused(source: source, plan: slow, plane0: input, math: version)
+            #expect(a.uber == b.uber)
+            #expect(a.uber.map(\.w) == pixels.map(\.w))
+        }
+        for (index, replacement) in [(0, TransformStage.transfer(channel: 0, function: .pq, encoding: true)),
+                                     (1, .transfer(channel: 1, function: .hlg, encoding: false)),
+                                     (3, .clampNegative), (4, .transfer(channel: 0, function: .gamma(2), encoding: false)),
+                                     (6, .transfer(channel: 1, function: .gamma(2), encoding: true))] {
+            var other = plan.stages
+            other[index] = replacement
+            let changed = try TransformPlan(inputs: 3, stages: other)
+            #expect(try UberKernel.encode(source: source, plan: changed).parameters.pqToGamma == 0)
+        }
+    }
+
     @Test func subsampledPQAndSignalBeforeAlpha() async throws {
         let gpu = try await GPU()
         let frame = try pqFrame(gpu, width: 17, height: 15)
         let (plan, display) = try pqToRec709()
+        #expect(try UberKernel.encode(source: frame.source, plan: plan).parameters.pqToGamma == 1)
         let comparison = try gpu.compare(source: frame.source, plan: plan, plane0: frame.y, plane1: frame.cbcr)
         let errors = comparison.uber.indices.map { i in
             let a = comparison.uber[i], b = comparison.fused[i]
@@ -1088,11 +1142,11 @@ private extension GPU {
     func compareFused(
         source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy = .straight,
         matte: VideoMatteOutput = .sourceAlpha, plane0: any MTLTexture, plane1: (any MTLTexture)? = nil,
-        behavior: VideoBehaviorVersion = .v1
+        math: VideoMath = .v1
     ) throws -> (uber: [SIMD4<Float>], fused: [SIMD4<Float>]) {
         let output = try texture(.rgba32Float, width: source.width, height: source.height, usage: .shaderWrite)
-        let bindings = try uber.makeBindings(UberKernel.encode(source: source, plan: plan, alpha: alpha, matte: matte, behavior: behavior))
-        let kernel = try FusedVideoKernel(descriptor: source, plan: plan, alpha: alpha, matte: matte, behavior: behavior)
+        let bindings = try uber.makeBindings(math.encodeUber(source: source, plan: plan, alpha: alpha, matte: matte))
+        let kernel = try math.fusedKernel(descriptor: source, plan: plan, alpha: alpha, matte: matte)
         let library = try device.makeLibrary(source: kernel.source, options: VideoUniforms.compileOptions())
         let pipeline = try device.makeComputePipelineState(
             function: try #require(library.makeFunction(name: FusedVideoKernel.functionName)))

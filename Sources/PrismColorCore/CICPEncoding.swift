@@ -25,7 +25,7 @@ extension VideoSignalDescription {
     /// Range is not part of the encoding: the signal stages decode it, so the encoding's codes are 0...1.
     public func rgbEncoding(behavior: VideoBehaviorVersion = .v1) -> RGBEncoding? {
         switch behavior {
-        case .v1, .v2: CICPEncodingV1.encoding(self)
+        case .v1: CICPEncodingV1.encoding(self)
         }
     }
 }

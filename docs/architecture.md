@@ -238,8 +238,8 @@ Metal statements then write `v.w` (nil leaves lane 3 alone); `FusedVideoKernel`'
 `TransformPlan.referenceEvaluate(_:)` (package access, `TransformPlanReference.swift`) is the CPU `Double`
 reference for the analytic stages video plans use, with `MetalProgram`'s lane rules. Sampled curves
 clamp an infinity to the corresponding edge and pass NaN through. Metal `.v1` maps a NaN input
-to the first sample. Pass `behavior: .v2` to `MetalProgram`, `MetalStageEmitter` or the video kernels
-to preserve that lane like the CPU. Compile with `VideoUniforms.compileOptions()` for safe math.
+to the first sample. Use `VideoMath.v2.metalProgram(_:)`, `VideoMath.v2.metalStageEmitter()` or the
+[versioned video kernels](video.md#behavior-version) to preserve that lane like the CPU. Compile with `VideoUniforms.compileOptions()` for safe math.
 ICC table, inverse ICC
 curves, Lab and ink stages have their own references and throw here.
 See [SceneBridge](video.md#icc-assets-in-scene-linear-working-spaces)

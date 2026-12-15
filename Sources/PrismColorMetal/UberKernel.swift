@@ -23,7 +23,7 @@ public struct UberKernel: Sendable {
         /// Sampled-curve and analytic stage data in stage order, for the `curves` buffer. Empty when the plan
         /// has neither.
         public let coefficients: [Float]
-        /// The matte output mode and the ACES offset, which `dispatch` binds at buffer 2.
+        /// Dispatch parameters bound at buffer 2.
         package let parameters: Parameters
         fileprivate let chromaSize: SIMD2<Int>?
     }
@@ -37,13 +37,15 @@ public struct UberKernel: Sendable {
     }
 
     /// The uber kernel's own run-time parameters beside `VideoUniforms`, passed with `setBytes` at buffer 2
-    /// (8 bytes). Mirrored by `PrismUberParameters` in the kernel source.
+    /// (12 bytes). Mirrored by `PrismUberParameters` in the kernel source.
     package struct Parameters: Sendable, Equatable {
         /// 0 source alpha, 1 replace, 2 multiply, 3 screen (`VideoMatteOutput`).
         package var matteMode: UInt32 = 0
         /// The `curves` offset of the plan's ACES 2.0 Output Transform data. A fixed field keeps that stage's base
         /// provably uniform, which keeps its coefficient loads out of per-thread registers.
         package var acesOffset: UInt32 = 0
+        /// Decode PQ, apply the supplied matrix, then encode gamma without interpreting seven stages per pixel.
+        package var pqToGamma: UInt32 = 0
     }
 
     private struct DeviceProgram: Sendable {
@@ -91,15 +93,15 @@ public struct UberKernel: Sendable {
     public static func supports(_ plan: TransformPlan) -> Bool {
         var uniforms = VideoUniforms()
         var parameters = Parameters()
-        return (try? encodeStages([], plan: plan, behavior: .v1, into: &uniforms, &parameters)) != nil
+        return (try? encodeStages([], plan: plan, math: .v1, into: &uniforms, &parameters)) != nil
     }
 
     /// Whether the source, color plan, alpha policy and matte output mode are eligible for the uber fallback.
     public static func supports(
         _ source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy = .straight,
-        matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
+        matte: VideoMatteOutput = .sourceAlpha
     ) -> Bool {
-        (try? encode(source: source, plan: plan, alpha: alpha, matte: matte, behavior: behavior)) != nil
+        (try? encode(source: source, plan: plan, alpha: alpha, matte: matte)) != nil
     }
 
     /// Encodes the signal stages before the color stages, with the sampled curves' and analytic stages'
@@ -108,14 +110,19 @@ public struct UberKernel: Sendable {
     /// kernel for those. Encoding uses no GPU resources.
     public static func encode(
         source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy = .straight,
-        matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
+        matte: VideoMatteOutput = .sourceAlpha
     ) throws -> Plan {
+        try VideoMath.v1.encodeUber(source: source, plan: plan, alpha: alpha, matte: matte)
+    }
+
+    static func encodePlan(source: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy,
+                           matte: VideoMatteOutput, math: VideoMath) throws -> Plan {
         try alpha.validate(plan)
         try matte.validate(plan)
-        let signal = try source.signalStages(behavior: behavior)
-        var uniforms = VideoUniforms(source: VideoSourceUniforms(source, behavior: behavior), alpha: alpha)
+        let signal = try math.signalStages(for: source)
+        var uniforms = VideoUniforms(source: VideoSourceUniforms(source, behavior: math.base), alpha: alpha)
         var parameters = Parameters()
-        let coefficients = try encodeStages(signal, plan: plan, behavior: behavior, into: &uniforms, &parameters)
+        let coefficients = try encodeStages(signal, plan: plan, math: math, into: &uniforms, &parameters)
         parameters.matteMode = switch matte {
         case .sourceAlpha: 0
         case .replace: 1
@@ -197,7 +204,7 @@ public struct UberKernel: Sendable {
     }
 
     private static func encodeStages(
-        _ signal: [TransformStage], plan: TransformPlan, behavior: VideoBehaviorVersion,
+        _ signal: [TransformStage], plan: TransformPlan, math: VideoMath,
         into uniforms: inout VideoUniforms, _ parameters: inout Parameters
     ) throws -> [Float] {
         // Analytic stages can expand into several uber stages, so check the lower bound before any source.
@@ -208,7 +215,7 @@ public struct UberKernel: Sendable {
         guard plan.inputs <= 4, plan.outputs <= 4 else {
             throw ColorError("The uber kernel supports at most four color lanes.")
         }
-        var encoder = StageEncoder(behavior: behavior)
+        var encoder = StageEncoder(math: math)
         for stage in signal { try encoder.append(stage) }
         let signalCount = encoder.stages.count
         for stage in plan.stages { try encoder.append(stage) }
@@ -220,13 +227,25 @@ public struct UberKernel: Sendable {
         uniforms.stageCount = UInt32(count)
         uniforms.outputs = UInt32(plan.outputs)
         parameters.acesOffset = UInt32(encoder.acesOffset ?? 0)
+        parameters.pqToGamma = isPQToGamma(plan.stages) ? 1 : 0
         for (index, stage) in encoder.stages.enumerated() { uniforms.stages[index] = stage }
         return encoder.coefficients
     }
 
+    /// Match the entire color plan. Signal decoding, alpha and the original stage layout stay shared.
+    private static func isPQToGamma(_ stages: [TransformStage]) -> Bool {
+        guard stages.count == 7, case .matrix = stages[3] else { return false }
+        for lane in 0..<3 {
+            guard case .transfer(let input, .pq, false) = stages[lane], input == lane,
+                  case .transfer(let output, .gamma, true) = stages[lane + 4], output == lane
+            else { return false }
+        }
+        return true
+    }
+
     /// Collects uber stages and their `curves` data in order.
     private struct StageEncoder {
-        let behavior: VideoBehaviorVersion
+        let math: VideoMath
         var stages = [VideoUniformStage]()
         var coefficients = [Float]()
         /// The `curves` offset of the plan's ACES 2.0 Output Transform data, if any.
@@ -246,7 +265,7 @@ public struct UberKernel: Sendable {
                 }
                 var result = try encodeStage(stage)
                 result.function = UInt32(coefficients.count)
-                result.row0.x = behavior == .v2 ? 1 : 0 // Preserve NaN before indexing.
+                result.row0.x = math == .v2 ? 1 : 0 // Preserve NaN before indexing.
                 coefficients += samples
                 stages.append(result)
                 return
@@ -446,16 +465,16 @@ public struct UberKernel: Sendable {
         // Qualifiers: each space with every combination of enabled hue, saturation and luma windows, then the
         // qualified grade's blend without and with an exported matte.
         let window = Qualifier.Window(center: 0, width: 1)
-        func addQualifiers(_ space: Qualifier.Space, behavior: VideoBehaviorVersion) throws {
+        func addQualifiers(_ space: Qualifier.Space, math: VideoMath) throws {
             for axes in 0..<8 {
-                let qualifier = try Qualifier(
+                let qualifier = try math.qualifier(
                     space: space, hue: axes & 1 != 0 ? window : nil, saturation: axes & 2 != 0 ? window : nil,
-                    luma: axes & 4 != 0 ? window : nil, behavior: behavior)
+                    luma: axes & 4 != 0 ? window : nil)
                 table.add(qualifierPrologue + qualifier.metalStatements(rgb: "v.xyz", matte: "qgMatte", base: 0).source)
             }
         }
         for space in [Qualifier.Space.oklch(.rec709), .oklch(.rec2020), .hsl] {
-            try addQualifiers(space, behavior: .v1)
+            try addQualifiers(space, math: .v1)
         }
         for exportsMatte in [false, true] { table.add(QualifiedGrade.metalBlend(exportsMatte: exportsMatte)) }
         // Float lookup tables with sizes and domains read from their data: a shaper, a cube (trilinear, tetrahedral),
@@ -489,7 +508,7 @@ public struct UberKernel: Sendable {
             table.add(try HueCurves(primaries: primaries).metalStatements(base: 0, pointCounts: pointCountName).source)
         }
         // Append new sources after all released IDs. The windowless case already exists.
-        try addQualifiers(.hsl, behavior: .v2)
+        try addQualifiers(.hsl, math: .v2)
         return table
     }
 
@@ -657,6 +676,7 @@ public struct UberKernel: Sendable {
             struct PrismUberParameters {
                 uint matteMode;
                 uint acesOffset;
+                uint pqToGamma;
             };
 
             inline float prismUberParametric(float x, bool inverse, constant PrismVideoStage& stage) {
@@ -740,6 +760,18 @@ public struct UberKernel: Sendable {
             // coefficient loads do not cost per-thread registers.
             inline float4 prismUberColorStages(float4 v, constant PrismVideoUniforms& u, constant PrismUberParameters& p,
                                                device const float* curves) {
+                if (p.pqToGamma != 0u) {
+                    uint base = u.source.signalStageCount;
+                    v.x = \(TransferFunction.pq.metalExpression(input: "v.x", encoding: false));
+                    v.y = \(TransferFunction.pq.metalExpression(input: "v.y", encoding: false));
+                    v.z = \(TransferFunction.pq.metalExpression(input: "v.z", encoding: false));
+                    constant PrismVideoStage& stage = u.stages[base + 3u];
+                    \(matrix)
+                    float3 exponent = float3(u.stages[base + 4u].row0.x, u.stages[base + 5u].row0.x,
+                                             u.stages[base + 6u].row0.x);
+                    v.xyz = copysign(pow(abs(v.xyz), exponent), v.xyz);
+                    return v;
+                }
                 float3 qgIn = 0.f;
                 float qgMatte = 0.f;
                 for (uint i = u.source.signalStageCount; i < u.stageCount; ++i) {

@@ -25,7 +25,7 @@ extension CubeLUT {
     public func transformPlan(interpolation: FloatLookupTable.Interpolation = .trilinear,
                               behavior: VideoBehaviorVersion = .v1) throws -> TransformPlan {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             let shaper = try shaper.map {
                 try FloatLookupTable.Shaper(samples: $0.samples, domainMin: $0.domainMin, domainMax: $0.domainMax)
             }
@@ -45,13 +45,17 @@ extension CLFProcessList {
     /// scaling: divide integer codes by the corresponding bit depth's scale factor, and use floating
     /// point values as-is. The plan does not quantize or clamp at bit-depth boundaries.
     public func transformPlan(behavior: VideoBehaviorVersion = .v1) throws -> TransformPlan {
-        switch behavior {
-        case .v1, .v2:
+        try transformPlan(math: behavior.math)
+    }
+
+    func transformPlan(math: VideoMath) throws -> TransformPlan {
+        switch math.base {
+        case .v1:
             // Match TransformPlan and MetalStageEmitter. Count expansions before creating stages or samples.
             let stageLimit = 1_024
             let coefficientLimit = CLFLimits.arrayValues
             guard nodes.count <= stageLimit else { throw LUTPlanError.tooManyStages(limit: stageLimit) }
-            let stageCount = nodes.reduce(0) { $0 + $1.planStageCount(behavior: behavior) }
+            let stageCount = nodes.reduce(0) { $0 + $1.planStageCount(math: math) }
             guard stageCount <= stageLimit else { throw LUTPlanError.tooManyStages(limit: stageLimit) }
 
             var coefficientCount = 0
@@ -79,7 +83,7 @@ extension CLFProcessList {
             var stages = [TransformStage]()
             stages.reserveCapacity(stageCount)
             for node in nodes {
-                try node.appendPlanStages(to: &stages, behavior: behavior)
+                try node.appendPlanStages(to: &stages, math: math)
             }
             return try TransformPlan(inputs: 3, stages: stages)
         }
@@ -87,16 +91,16 @@ extension CLFProcessList {
 }
 
 private extension CLFNode {
-    func planStageCount(behavior: VideoBehaviorVersion) -> Int {
-        if case .range(let range) = operation { return range.planStageCount(behavior: behavior) }
-        if case .matrix(let matrix) = operation, origin(for: matrix, behavior: behavior) != .zero { return 2 }
+    func planStageCount(math: VideoMath) -> Int {
+        if case .range(let range) = operation { return range.planStageCount(math: math) }
+        if case .matrix(let matrix) = operation, origin(for: matrix, math: math) != .zero { return 2 }
         return 1
     }
 
     // Per-channel LUT domains use a diagonal Matrix before a unit Range. For an expanding
     // channel, translate to its zero crossing before scaling to avoid cancellation near black.
-    private func origin(for matrix: CLFMatrix, behavior: VideoBehaviorVersion) -> SIMD3<Float> {
-        guard behavior == .v2, let offsets = matrix.offsets else { return .zero }
+    private func origin(for matrix: CLFMatrix, math: VideoMath) -> SIMD3<Float> {
+        guard math == .v2, let offsets = matrix.offsets else { return .zero }
         let a = matrix.coefficients
         guard a[1] == 0, a[2] == 0, a[3] == 0, a[5] == 0, a[6] == 0, a[7] == 0 else { return .zero }
         var origin = SIMD3<Float>.zero
@@ -107,7 +111,7 @@ private extension CLFNode {
         return origin
     }
 
-    func appendPlanStages(to stages: inout [TransformStage], behavior: VideoBehaviorVersion) throws {
+    func appendPlanStages(to stages: inout [TransformStage], math: VideoMath) throws {
         // CLF v3, Implementation Notes, “Conversion Between Integer and Normalized Float Scaling”.
         let inputScale = inBitDepth.scaleFactor
         let outputScale = outBitDepth.scaleFactor
@@ -117,7 +121,7 @@ private extension CLFNode {
             let scale = inputScale / outputScale
             var offsets = (matrix.offsets ?? .zero) / outputScale
             let a = matrix.coefficients
-            let pivot = origin(for: matrix, behavior: behavior)
+            let pivot = origin(for: matrix, math: math)
             if pivot != .zero {
                 stages.append(.matrix([1, 0, 0, -pivot.x], [0, 1, 0, -pivot.y], [0, 0, 1, -pivot.z]))
                 for i in 0..<3 where pivot[i] != 0 {
@@ -128,7 +132,7 @@ private extension CLFNode {
                                   SIMD4(Float(a[3] * scale), Float(a[4] * scale), Float(a[5] * scale), Float(offsets.y)),
                                   SIMD4(Float(a[6] * scale), Float(a[7] * scale), Float(a[8] * scale), Float(offsets.z))))
         case .range(let range):
-            try range.appendPlanStages(to: &stages, inputScale: inputScale, outputScale: outputScale, behavior: behavior)
+            try range.appendPlanStages(to: &stages, inputScale: inputScale, outputScale: outputScale, math: math)
         case .lut1D(let lut):
             // CLF v3, “LUT1D”. The domain is nominal normalized input, with linear interpolation.
             let samples = (0..<lut.length).map { i -> SIMD3<Float> in
@@ -154,29 +158,29 @@ private extension CLFNode {
             let cube = try FloatLookupTable.Cube(gridSize: n, samples: samples, interpolation: interpolation)
             stages.append(.floatLookup(try FloatLookupTable(cube: cube)))
         case .log(let log):
-            stages.append(.clfLog(try CLFLogCurve(log, behavior: behavior)))
+            stages.append(.clfLog(try CLFLogCurve(log, behavior: math.base)))
         case .exponent(let exponent):
-            stages.append(.clfExponent(try CLFExponentCurve(exponent, behavior: behavior)))
+            stages.append(.clfExponent(try CLFExponentCurve(exponent, behavior: math.base)))
         case .ascCDL(let cdl):
             let clamped = cdl.style == .fwd || cdl.style == .rev
             let inverse = cdl.style == .rev || cdl.style == .revNoClamp
             stages.append(.cdl(try CDLParameters(slope: cdl.slope, offset: cdl.offset, power: cdl.power,
                                                  saturation: cdl.saturation, style: clamped ? .clamped : .unclamped,
-                                                 inverse: inverse, behavior: behavior)))
+                                                 inverse: inverse, behavior: math.base)))
         }
     }
 }
 
 private extension CLFRange {
-    func planStageCount(behavior: VideoBehaviorVersion) -> Int {
+    func planStageCount(math: VideoMath) -> Int {
         guard minOutValue != nil, maxOutValue != nil, minOutValue != maxOutValue else { return 1 }
-        return (style == .noClamp ? 1 : 5) + (behavior == .v2 && minInValue != 0 ? 1 : 0)
+        return (style == .noClamp ? 1 : 5) + (math == .v2 && minInValue != 0 ? 1 : 0)
     }
 
     // CLF v3, “Range”. Use the written output bound for a one-sided clamp, even when rounding
     // makes it differ from the scaled input bound. The unclamped side retains its normalized value.
     func appendPlanStages(to stages: inout [TransformStage], inputScale: Double, outputScale: Double,
-                          behavior: VideoBehaviorVersion) throws {
+                          math: VideoMath) throws {
         if let minInValue, let maxInValue, let minOutValue, let maxOutValue {
             let inLower = minInValue / inputScale
             let inWidth = maxInValue / inputScale - inLower
@@ -193,7 +197,7 @@ private extension CLFRange {
             // rounded coefficients of x * scale - lower * scale can lose most of a sample interval.
             // Keep the part of a Double endpoint that the Float translation cannot represent.
             var lower = inLower
-            if behavior == .v2, inLower != 0 {
+            if math == .v2, inLower != 0 {
                 let origin = Double(Float(inLower))
                 stages.append(Self.affine(scale: 1, offset: -origin))
                 lower -= origin
@@ -215,7 +219,7 @@ private extension CLFRange {
             // A direct RGB clamp passes unclamped samples through exactly, even at a distant bound.
             // .clampNegative also writes alpha and has no parameter for the bound.
             stages.append(.clfExponent(try .rangeBound(bound / outputScale, upper: minOutValue == nil,
-                                                       behavior: behavior)))
+                                                       behavior: math.base)))
         }
     }
 
@@ -283,7 +287,7 @@ public struct CLFLogCurve: Hashable, Sendable {
         let p = channels[lane]
         let floor = S(Double(Float.leastNormalMagnitude))
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             switch style {
             case .log10: return S.logTen(S.maximum(x, floor))
             case .antiLog10: return S.power(S(10), x)
@@ -439,7 +443,7 @@ public struct CLFExponentCurve: Hashable, Sendable {
     private func evaluateChannel<S: CurveScalar>(_ x: S, lane: Int,
                                                  parameter: @escaping (Double) -> S = { S($0) }) -> S {
         switch behavior {
-        case .v1, .v2:
+        case .v1:
             switch operation {
             case .power(let style, let channels):
                 return Self.evaluateExponent(x, style: style, channel: channels[lane], parameter: parameter)

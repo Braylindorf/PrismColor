@@ -236,20 +236,25 @@ public struct FusedVideoKernel: Sendable {
         descriptor: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy,
         matte: VideoMatteOutput = .sourceAlpha, behavior: VideoBehaviorVersion = .v1
     ) throws {
+        try self.init(descriptor: descriptor, plan: plan, alpha: alpha, matte: matte, math: behavior.math)
+    }
+
+    init(descriptor: VideoSourceDescriptor, plan: TransformPlan, alpha: AlphaPolicy,
+         matte: VideoMatteOutput, math: VideoMath) throws {
         guard plan.inputs == 3, (3...4).contains(plan.outputs) else {
             throw ColorError("A video color plan takes three channels and returns three or four.")
         }
         try alpha.validate(plan)
         try matte.validate(plan)
-        let signalStages = try descriptor.signalStages(behavior: behavior)
-        var emitter = MetalStageEmitter(behavior: behavior)
+        let signalStages = try math.signalStages(for: descriptor)
+        var emitter = MetalStageEmitter(math: math)
         var signal = ""
         for stage in signalStages { signal += try emitter.emit(stage) }
         guard emitter.coefficients.isEmpty, emitter.grid == 0 else {
             throw ColorError("Video signal stages carry no host data.")
         }
-        program = try MetalProgram(plan, behavior: behavior)
-        var uniforms = VideoUniforms(source: VideoSourceUniforms(descriptor, behavior: behavior), alpha: alpha)
+        program = try MetalProgram(plan, math: math)
+        var uniforms = VideoUniforms(source: VideoSourceUniforms(descriptor, behavior: math.base), alpha: alpha)
         uniforms.source.signalStageCount = UInt32(signalStages.count)
         uniforms.outputs = UInt32(plan.outputs)
         self.uniforms = uniforms
